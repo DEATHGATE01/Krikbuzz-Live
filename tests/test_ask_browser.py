@@ -35,6 +35,11 @@ def test_ask_ui(browser, base_url):
     field.fill('  Who is the top scorer?  ')
     submit.click()
     expect(panel.get_by_role('status')).to_have_text('Mehta leads this innings with 24 runs.')
+    shortcuts.get_by_role('link', name='Chat', exact=True).click()
+    expect(page.get_by_role('region', name='Fan chat')).to_be_focused()
+    expect(panel).to_be_hidden()
+    page.go_back()
+    expect(panel.get_by_role('status')).to_have_text('Mehta leads this innings with 24 runs.')
     field.fill('What is the score?')
     submit.click()
     expect(panel.get_by_role('alert')).to_have_text('Ask the match is temporarily unavailable.')
@@ -46,7 +51,7 @@ def test_ask_ui(browser, base_url):
 
 def test_live_ask(browser, base_url):
     page = browser.new_page()
-    page.goto(base_url, wait_until='domcontentloaded')
+    page.goto(f'{base_url}/#match-ask', wait_until='domcontentloaded')
     panel = page.get_by_role('region', name='Ask the match')
     panel.get_by_role('textbox', name='Your question').fill('Who is the top scorer?')
     panel.get_by_role('button', name='Ask', exact=True).click()

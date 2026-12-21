@@ -14,8 +14,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/source-sans-3": "^5.3.2",
+    "@fontsource/space-grotesk": "^5.3.1",
     "@node-rs/argon2": "^2.2.2",
     "@zxcvbn-ts/language-common": "^4.2.0",
     "express": "^5.3.0",

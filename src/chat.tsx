@@ -3,9 +3,10 @@ import { maxChatLength, mergeChatMessages, type ChatMessage } from './chat-types
 
 const displayTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 
-export function FanChat({ matchId, viewerId, connected, liveMessages, onLogin }: {
+export function FanChat({ matchId, viewerId, visible, connected, liveMessages, onLogin }: {
   matchId: string
   viewerId: number | undefined
+  visible: boolean
   connected: boolean
   liveMessages: ChatMessage[]
   onLogin: (trigger: HTMLButtonElement) => void
@@ -49,8 +50,8 @@ export function FanChat({ matchId, viewerId, connected, liveMessages, onLogin }:
 
   useEffect(() => {
     const element = log.current
-    if (element) element.scrollTop = element.scrollHeight
-  }, [latestId])
+    if (visible && element) element.scrollTop = element.scrollHeight
+  }, [latestId, visible])
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

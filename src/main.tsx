@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource/barlow-condensed/latin-700.css'
+import '@fontsource/space-grotesk/latin-700.css'
 import '@fontsource/source-sans-3/latin-400.css'
 import '@fontsource/source-sans-3/latin-600.css'
 import '@fontsource/source-sans-3/latin-700.css'
@@ -69,6 +69,29 @@ function MatchPreview() {
 
 type Match = { id: string; home: string; away: string }
 
+const matchSections = [
+  { id: 'match-feed', label: 'Ball by ball' },
+  { id: 'match-predictions', label: 'Predict' },
+  { id: 'match-ask', label: 'Ask' },
+  { id: 'match-chat', label: 'Chat' },
+] as const
+
+type MatchSection = typeof matchSections[number]['id']
+
+function matchSectionFromHash() {
+  return matchSections.find(({ id }) => window.location.hash === `#${id}`)?.id
+}
+
+function focusMatchSection(section: MatchSection) {
+  const target = document.getElementById(section)
+  if (!target) return
+  target.focus({ preventScroll: true })
+  const { top } = target.getBoundingClientRect()
+  if (window.matchMedia('(max-width: 730px)').matches || top < 70 || top > window.innerHeight - 110) {
+    target.scrollIntoView({ block: 'start' })
+  }
+}
+
 function LiveMatch() {
   const [match, setMatch] = useState<Match>()
   const [balls, setBalls] = useState<Ball[]>([])
@@ -78,6 +101,22 @@ function LiveMatch() {
   const authTrigger = useRef<HTMLButtonElement>(null)
   const [viewer, setViewer] = useState<User | null>(null)
   const [liveMessages, setLiveMessages] = useState<ChatMessage[]>([])
+  const [section, setSection] = useState(matchSectionFromHash)
+  const activeActivity = !section || section === 'match-feed' ? 'match-predictions' : section
+
+  useEffect(() => {
+    const updateSection = () => setSection(matchSectionFromHash())
+    window.addEventListener('hashchange', updateSection)
+    window.addEventListener('popstate', updateSection)
+    return () => {
+      window.removeEventListener('hashchange', updateSection)
+      window.removeEventListener('popstate', updateSection)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (section) focusMatchSection(section)
+  }, [section])
 
   useEffect(() => {
     const requests = new AbortController()
@@ -173,23 +212,34 @@ function LiveMatch() {
     authTrigger.current?.focus({ preventScroll: true })
   }
 
-  return <MatchCentre match={match} balls={balls} connected={connected} status={status} activity header={
+  function navigateTo(id: MatchSection) {
+    if (matchSectionFromHash() !== id) window.history.pushState(null, '', `#${id}`)
+    if (section === id) focusMatchSection(id)
+    else setSection(id)
+  }
+
+  return <MatchCentre match={match} balls={balls} connected={connected} status={status} section={section ?? 'match-feed'} onNavigate={navigateTo} header={
     <AccountControls mode={authMode} onOpen={openAuth} onModeChange={setAuthMode} onDismiss={dismissAuth} onSessionChange={setViewer} />
   }>
     <aside className="match-sidebar" aria-label="Match activity">
-      <Predictions matchId={match?.id ?? 'demo'} revision={predictionRevision} viewerId={viewer?.id} onLogin={(trigger) => openAuth('login', trigger)} />
-      <AskMatch matchId={match?.id ?? 'demo'} />
-      <FanChat matchId={match?.id ?? 'demo'} viewerId={viewer?.id} connected={connected} liveMessages={liveMessages} onLogin={(trigger) => openAuth('login', trigger)} />
+      <div hidden={activeActivity !== 'match-predictions'}>
+        <Predictions matchId={match?.id ?? 'demo'} revision={predictionRevision} viewerId={viewer?.id} onLogin={(trigger) => openAuth('login', trigger)} />
+      </div>
+      <div hidden={activeActivity !== 'match-ask'}><AskMatch matchId={match?.id ?? 'demo'} /></div>
+      <div hidden={activeActivity !== 'match-chat'}>
+        <FanChat matchId={match?.id ?? 'demo'} viewerId={viewer?.id} visible={activeActivity === 'match-chat'} connected={connected} liveMessages={liveMessages} onLogin={(trigger) => openAuth('login', trigger)} />
+      </div>
     </aside>
   </MatchCentre>
 }
 
-function MatchCentre({ match, balls, connected, status, activity, header, children }: {
+function MatchCentre({ match, balls, connected, status, section, onNavigate, header, children }: {
   match?: Match
   balls: Ball[]
   connected: boolean
   status: string
-  activity?: boolean
+  section?: MatchSection
+  onNavigate?: (id: MatchSection) => void
   header?: ReactNode
   children?: ReactNode
 }) {
@@ -211,21 +261,20 @@ function MatchCentre({ match, balls, connected, status, activity, header, childr
       </header>
 
       <main className="page">
-        <div className="match-heading">
-          <div>
-            <p className="eyebrow">T20 demo match</p>
-            <h1>{home} vs {away}</h1>
-          </div>
-          <p className={`status ${connected ? '' : 'offline'}`} role="status">
-            <span className="status-dot" aria-hidden="true" />
-            {status}
-          </p>
-        </div>
-
         <section className="scoreboard" aria-labelledby="scoreboard-title">
+          <div className="match-heading">
+            <div>
+              <p className="match-format">T20 demo match</p>
+              <h1>{home} <span>vs</span> {away}</h1>
+            </div>
+            <p className={`status ${connected ? '' : 'offline'}`} role="status">
+              <span className="status-dot" aria-hidden="true" />
+              {status}
+            </p>
+          </div>
           <div className="board-main">
             <h2 id="scoreboard-title">Scoreboard</h2>
-            <div className="batting"><span className="team-mark" aria-hidden="true">{batting[0]}</span><div>{batting} <small>Batting · Innings {innings % 2 === 0 ? 2 : 1}</small></div></div>
+            <div className="batting">{batting} batting <small>Innings {innings % 2 === 0 ? 2 : 1}</small></div>
             <p className="score" aria-label={`${batting} score ${score.runs} for ${score.wickets}`}>{score.runs}<span>/{score.wickets}</span></p>
             <dl className="score-metrics">
               <div><dt>Overs</dt><dd>{score.overs} <span>/ 20</span></dd></div>
@@ -242,11 +291,13 @@ function MatchCentre({ match, balls, connected, status, activity, header, childr
           </div>
         </section>
 
-        {activity && <nav className="match-nav" aria-label="Match sections">
-          <a href="#match-feed">Ball by ball</a>
-          <a href="#match-predictions">Predict</a>
-          <a href="#match-ask">Ask</a>
-          <a href="#match-chat">Chat</a>
+        {section && <nav className="match-nav" aria-label="Match sections">
+          {matchSections.map(({ id, label }) => <a key={id} href={`#${id}`} aria-current={section === id ? 'location' : undefined} onClick={(event) => {
+            if (onNavigate && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+              event.preventDefault()
+              onNavigate(id)
+            }
+          }}>{label}</a>)}
         </nav>}
 
         <div className={`columns ${children ? '' : 'single-column'}`}>
@@ -256,7 +307,7 @@ function MatchCentre({ match, balls, connected, status, activity, header, childr
               <span>Latest first</span>
             </div>
             {balls.length === 0 && <p className="empty-feed">Waiting for the first delivery.</p>}
-            <ol className={`deliveries${activity ? ' live-deliveries' : ''}`} aria-label="Delivery history" tabIndex={activity && balls.length > 0 ? 0 : undefined}>
+            <ol className={`deliveries${section ? ' live-deliveries' : ''}`} aria-label="Delivery history" tabIndex={section && balls.length > 0 ? 0 : undefined}>
               {score.timeline.slice().reverse().map((ball, index) => (
                 <li key={ball.seq} data-seq={ball.seq} className={index === 0 ? 'latest-delivery' : undefined}>
                   <span className="delivery-number">{ball.delivery}</span>
