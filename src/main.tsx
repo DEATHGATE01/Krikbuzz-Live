@@ -11,6 +11,8 @@ import { FanChat } from './chat'
 import { AskMatch } from './ask-panel'
 import { BattingGame } from './batting-game'
 import { MatchCrowd } from './crowd'
+import { MatchReplay } from './match-replay'
+import { SiteHeader } from './site-header'
 import { mergeChatMessages, type ChatEvent, type ChatMessage } from './chat-types'
 import './style.css'
 
@@ -95,7 +97,7 @@ function focusMatchSection(section: MatchSection) {
   }
 }
 
-function LiveMatch() {
+function LiveMatch({ onReplay }: { onReplay: () => void }) {
   const [match, setMatch] = useState<Match>()
   const [balls, setBalls] = useState<Ball[]>([])
   const [status, setStatus] = useState('Connecting…')
@@ -221,7 +223,7 @@ function LiveMatch() {
     else setSection(id)
   }
 
-  return <MatchCentre match={match} balls={balls} connected={connected} status={status} section={section ?? 'match-feed'} onNavigate={navigateTo} crowd={
+  return <MatchCentre match={match} balls={balls} connected={connected} status={status} section={section ?? 'match-feed'} onNavigate={navigateTo} onReplay={onReplay} crowd={
     <MatchCrowd matchId={match?.id ?? 'demo'} signedIn={viewer !== null} onLogin={(trigger) => openAuth('login', trigger)} />
   } header={
     <AccountControls mode={authMode} onOpen={openAuth} onModeChange={setAuthMode} onDismiss={dismissAuth} onSessionChange={setViewer} />
@@ -239,13 +241,14 @@ function LiveMatch() {
   </MatchCentre>
 }
 
-function MatchCentre({ match, balls, connected, status, section, onNavigate, crowd, header, children }: {
+function MatchCentre({ match, balls, connected, status, section, onNavigate, onReplay, crowd, header, children }: {
   match?: Match
   balls: Ball[]
   connected: boolean
   status: string
   section?: MatchSection
   onNavigate?: (id: MatchSection) => void
+  onReplay?: () => void
   crowd?: ReactNode
   header?: ReactNode
   children?: ReactNode
@@ -260,12 +263,7 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, cro
 
   return (
     <>
-      <header className="site-header">
-        <div className="header-inner">
-          <span className="brand"><span className="brand-mark" aria-hidden="true">K</span> Krikbuzz<span>Live</span></span>
-          {header ?? <a className="preview-label" href="/">Live match</a>}
-        </div>
-      </header>
+      <SiteHeader>{header ?? <a className="preview-label" href="/">Live match</a>}</SiteHeader>
 
       <main className="page">
         <section className="scoreboard" aria-labelledby="scoreboard-title">
@@ -274,10 +272,13 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, cro
               <p className="match-format">T20 demo match</p>
               <h1>{home} <span>vs</span> {away}</h1>
             </div>
-            <p className={`status ${connected ? '' : 'offline'}`} role="status">
-              <span className="status-dot" aria-hidden="true" />
-              {status}
-            </p>
+            <div className="match-heading-actions">
+              <p className={`status ${connected ? '' : 'offline'}`} role="status">
+                <span className="status-dot" aria-hidden="true" />
+                {status}
+              </p>
+              {onReplay && <button className="spoiler-toggle" type="button" onClick={onReplay}>Spoiler-free replay</button>}
+            </div>
           </div>
           <div className="board-main">
             <h2 id="scoreboard-title">Scoreboard</h2>
@@ -337,5 +338,39 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, cro
   )
 }
 
+const replayPreference = 'krikbuzz-spoiler-free'
+
+function storedReplayMode() {
+  try { return localStorage.getItem(replayPreference) === '1' }
+  catch { return false }
+}
+
+function App() {
+  const [replay, setReplay] = useState(() => new URLSearchParams(window.location.search).get('replay') === '1' || storedReplayMode())
+
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key === replayPreference || event.key === null) setReplay(storedReplayMode())
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
+
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    if (replay) {
+      url.searchParams.set('replay', '1')
+      url.hash = ''
+    } else url.searchParams.delete('replay')
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url)
+    try {
+      if (replay) localStorage.setItem(replayPreference, '1')
+      else localStorage.removeItem(replayPreference)
+    } catch { /* The current tab can still switch modes. */ }
+  }, [replay])
+
+  return replay ? <MatchReplay onExit={() => setReplay(false)} /> : <LiveMatch onReplay={() => setReplay(true)} />
+}
+
 const preview = new URLSearchParams(window.location.search).has('preview')
-createRoot(document.getElementById('root')!).render(<StrictMode>{preview ? <MatchPreview /> : <LiveMatch />}</StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode>{preview ? <MatchPreview /> : <App />}</StrictMode>)

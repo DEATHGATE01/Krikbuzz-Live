@@ -63,6 +63,10 @@ h1, h2, h3, p, dl, dd { margin: 0; }
   border-radius: 24px;
 }
 .match-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 25px var(--hero-padding) 0; }
+.match-heading-actions { display: grid; justify-items: end; gap: 6px; }
+.spoiler-toggle { min-height: 37px; padding-inline: 9px; border-color: #696d90; background: #25284c; color: #fff; }
+.spoiler-toggle:hover { background: #3b426c; }
+.spoiler-toggle:focus-visible { outline-color: #c5baff; }
 .match-format { margin-bottom: 7px; color: #c6c7e8; font-weight: 600; font-size: .94rem; }
 h1 { font: 700 clamp(1.75rem, 4.4vw, 3.35rem)/1.05 var(--display-font); letter-spacing: -.06em; }
 h1 span { color: #b8baf0; font-size: .64em; letter-spacing: -.04em; }
@@ -196,6 +200,17 @@ h1 span { color: #b8baf0; font-size: .64em; letter-spacing: -.04em; }
 .panel h2 { font-size: 1.14rem; line-height: 1.15; }
 .panel-heading { padding: 17px 20px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); }
 .panel-heading span { color: var(--muted); font-size: .77rem; }
+.replay-intro { padding: clamp(20px, 4vw, 36px); color: #fff; background: var(--dark); border-radius: 19px; }
+.replay-intro h1 { margin-block: 8px 12px; }
+.replay-intro p { max-width: 58ch; color: #cdceeb; }
+.replay-intro .replay-label { color: #c8bdff; font-weight: 700; }
+.replay-layout { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr); gap: 14px; margin-top: 14px; align-items: start; }
+.replay-controls { padding: 18px; }
+.replay-controls > p { margin-top: 8px; color: var(--muted); }
+.replay-controls .replay-score { color: var(--ink); font: 700 2rem/1.15 var(--display-font); }
+.replay-score span { color: var(--muted); font: 600 .95rem/1.2 'Source Sans 3', system-ui, sans-serif; }
+.replay-score-choice { display: flex; align-items: center; gap: 7px; margin-top: 15px; }
+.replay-score-choice input { accent-color: var(--accent); }
 .feed h2 { font: 700 1.35rem/1.1 var(--display-font); letter-spacing: -.045em; }
 .deliveries { margin: 0; padding: 0 19px; list-style: none; }
 .live-deliveries { max-height: 33rem; overflow: auto; }
@@ -234,6 +249,8 @@ button:disabled { opacity: .55; cursor: default; }
       #131538 url('./assets/cricket-ground.webp') 70% 45% / cover no-repeat;
   }
   .match-heading { gap: 8px; padding-top: 16px; }
+  .spoiler-toggle { min-height: 35px; white-space: nowrap; font-size: .8rem; }
+  .replay-layout { grid-template-columns: minmax(0, 1fr); }
   .status { max-width: 8rem; }
   .board-main { padding-top: 16px; padding-bottom: 14px; }
   .match-nav { margin-top: 10px; padding: 4px; }
