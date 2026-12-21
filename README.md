@@ -31,6 +31,10 @@ The browser checks use Python Playwright and Chromium. There is one simulator pe
 
 The public match is available to guests. The header opens the signup and login forms. `POST /api/auth/signup` takes `email`, `password`, and `name`. `POST /api/auth/login` takes `email` and `password`. Both return `{ token, user }`. API clients send the token as `Authorization: Bearer <token>`. The browser uses the HTTP-only session cookie. Set `NODE_ENV=production` on the HTTPS deployment to enable its Secure flag.
 
+The signup form asks for a unique username of 3–30 letters, digits, or underscores, starting with a letter or digit. Usernames are stored lowercase, so capitalization cannot create a second account with the same handle. Display names can repeat, and the leaderboard shows usernames to distinguish fans. Existing accounts and API signups that omit `username` receive generated handles. Login uses email and password.
+
+New passwords use 8–128 Unicode characters, counted after NFC normalization. Spaces, emoji, passphrases, and pasting from a password manager are supported. On signup, the server checks the entire password against a bundled common-password list, account-specific values, and [Pwned Passwords](https://haveibeenpwned.com/API/v3#PwnedPasswords). The remote lookup sends only a five-character hash prefix and compares suffixes locally. If the service is unavailable, signup asks the user to retry. Existing passwords keep working at login and have no scheduled expiration.
+
 Signup always creates a fan. After creating an account through the UI, a database operator can grant it admin access from the project directory:
 
 ```powershell

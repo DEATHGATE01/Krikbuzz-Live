@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { maximumPasswordLength, minimumPasswordLength, passwordLengthError } from './password-policy'
 
-type User = { id: number; email: string; name: string; role: 'fan' | 'admin' }
+type User = { id: number; email: string; name: string; username: string; role: 'fan' | 'admin' }
 export type AuthMode = 'login' | 'signup'
 
 const requestHeaders = { 'X-Krikbuzz-Request': '1' }
@@ -52,7 +53,7 @@ export function AccountControls({ mode, onModeChange, onSessionChange }: {
       <span className="account-notice" role="status">{accountNotice}</span>
       {user ? (
         <>
-          <span className="account-name" title={user.name}>{user.name}</span>
+          <span className="account-name" title={`${user.name} (@${user.username})`}>{user.name}</span>
           <button type="button" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
         </>
       ) : (
@@ -81,6 +82,7 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
   const pending = useRef<AbortController | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [passwordVisible, setPasswordVisible] = useState(false)
   const signup = mode === 'signup'
 
   useEffect(() => {
@@ -93,6 +95,11 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
     event.preventDefault()
     if (pending.current) return
     const fields = new FormData(event.currentTarget)
+    const lengthError = signup ? passwordLengthError(String(fields.get('password') ?? '')) : null
+    if (lengthError) {
+      setError(lengthError)
+      return
+    }
     const request = new AbortController()
     pending.current = request
     setError('')
@@ -124,14 +131,20 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
       <h2 id="auth-title">{signup ? 'Create your fan account' : 'Log in to Krikbuzz Live'}</h2>
       <form key={mode} onSubmit={(event) => void submit(event)} aria-busy={busy}>
         {signup && <label>Display name<input name="name" autoComplete="nickname" autoFocus required maxLength={80} /></label>}
+        {signup && <label>Username<input name="username" autoComplete="off" autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={30} pattern="[A-Za-z0-9][A-Za-z0-9_]{2,29}" aria-describedby="username-hint" /></label>}
+        {signup && <p id="username-hint">Use 3–30 letters, numbers, or underscores. Start with a letter or number.</p>}
         <label>Email<input name="email" type="email" autoComplete="username" autoFocus={!signup} required maxLength={254} /></label>
-        <label>Password<input name="password" type="password" autoComplete={signup ? 'new-password' : 'current-password'} required minLength={signup ? 8 : undefined} maxLength={128} aria-describedby={signup ? 'password-hint' : undefined} /></label>
-        {signup && <p id="password-hint">Use at least 8 characters.</p>}
+        <div className="password-field">
+          <label>Password<input id="account-password" name="password" type={passwordVisible ? 'text' : 'password'} autoComplete={signup ? 'new-password' : 'current-password'} required aria-describedby={signup ? 'password-hint' : undefined} /></label>
+          <button className="password-visibility" type="button" aria-controls="account-password" onClick={() => setPasswordVisible((visible) => !visible)}>{passwordVisible ? 'Hide password' : 'Show password'}</button>
+        </div>
+        {signup && <p id="password-hint">Use {minimumPasswordLength}–{maximumPasswordLength} characters. Spaces are allowed. A unique passphrase or a password manager works well.</p>}
         {error && <p className="auth-error" role="alert">{error}</p>}
         <button className="primary" type="submit" disabled={busy}>{busy ? (signup ? 'Creating account…' : 'Logging in…') : (signup ? 'Create account' : 'Log in')}</button>
       </form>
       <button className="auth-switch" type="button" disabled={busy} onClick={() => {
         setError('')
+        setPasswordVisible(false)
         onModeChange(signup ? 'login' : 'signup')
       }}>{signup ? 'Already have an account? Log in' : 'New here? Sign up'}</button>
       <button className="auth-close" type="button" aria-label="Close account form" onClick={onDismiss}>×</button>

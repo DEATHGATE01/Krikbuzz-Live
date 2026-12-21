@@ -5,9 +5,10 @@ from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
 
 
-def fill_account_form(dialog, email, password, name=None):
+def fill_account_form(dialog, email, password, name=None, username=None):
     if name is not None:
         dialog.get_by_role('textbox', name='Display name').fill(name)
+        dialog.get_by_role('textbox', name='Username').fill(username or 'fan_' + uuid4().hex[:16])
     dialog.get_by_role('textbox', name='Email').fill(email)
     dialog.get_by_label('Password', exact=True).fill(password)
 
@@ -16,7 +17,7 @@ def test_account_preview(browser, base_url):
     page = browser.new_page(viewport={'width': 360, 'height': 800})
     page.route('**/api/auth/me', lambda route: route.fulfill(status=401, json={'error': 'Log in first.'}))
     sign_up = page.get_by_role('button', name='Sign up', exact=True)
-    user = {'id': 1, 'name': 'Preview Fan', 'email': 'preview@example.com', 'role': 'fan'}
+    user = {'id': 1, 'name': 'Preview Fan', 'username': 'preview_fan', 'email': 'preview@example.com', 'role': 'fan'}
     requests = []
 
     def submit_fixture(route):
@@ -38,13 +39,30 @@ def test_account_preview(browser, base_url):
 
     sign_up.click()
     expect(dialog.get_by_role('heading')).to_have_text('Create your fan account')
-    fill_account_form(dialog, user['email'], 'short', user['name'])
-    assert not dialog.get_by_label('Password', exact=True).evaluate('(input) => input.validity.valid')
+    fill_account_form(dialog, user['email'], '🔒' * 7, user['name'], user['username'])
+    username_field = dialog.get_by_role('textbox', name='Username')
+    username_field.fill('bad username')
+    assert not username_field.evaluate('(input) => input.validity.valid')
+    username_field.fill(user['username'])
+    dialog.get_by_role('button', name='Create account').click()
+    expect(dialog.get_by_role('alert')).to_have_text('Use at least 8 characters.')
+    assert requests == []
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    dialog.get_by_label('Password', exact=True).fill('Example only')
+    password = 'jade 🧩🌿茶'
+    field = dialog.get_by_label('Password', exact=True)
+    field.fill('')
+    page.context.grant_permissions(['clipboard-read', 'clipboard-write'])
+    page.evaluate('(text) => navigator.clipboard.writeText(text)', password)
+    field.focus()
+    page.keyboard.press('Control+V')
+    expect(field).to_have_value(password)
+    dialog.get_by_role('button', name='Show password').click()
+    expect(field).to_have_attribute('type', 'text')
+    dialog.get_by_role('button', name='Hide password').click()
+    expect(field).to_have_attribute('type', 'password')
     dialog.get_by_role('button', name='Create account').click()
     expect(page.get_by_text(user['name'], exact=True)).to_be_visible()
-    assert requests == [{'name': user['name'], 'email': user['email'], 'password': 'Example only'}]
+    assert requests == [{'name': user['name'], 'username': user['username'], 'email': user['email'], 'password': password}]
     page.get_by_role('button', name='Sign out').click()
     expect(sign_up).to_be_visible()
     page.close()

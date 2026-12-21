@@ -3,6 +3,8 @@ import { Algorithm, hash, verify } from '@node-rs/argon2'
 import { Router, json, type Request, type Response } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import type { Pool, PoolClient } from 'pg'
+import { signupPasswordError } from './passwords'
+import { isPwnedPassword } from './pwned-passwords'
 
 const sessionCookie = 'krikbuzz_session'
 const sessionLifetime = 12 * 60 * 60 * 1000
@@ -14,8 +16,8 @@ const cookieOptions = {
   path: '/api',
 }
 
-type User = { id: number; email: string; name: string; role: 'fan' | 'admin' }
-type Account = User & { password_hash: string }
+type User = { id: number; email: string; name: string; username: string; role: 'fan' | 'admin' }
+type Account = User & { password_hash: string; password_nfc: boolean }
 
 function parseCredentials(body: unknown) {
   if (!body || typeof body !== 'object') return null
@@ -23,7 +25,7 @@ function parseCredentials(body: unknown) {
   if (typeof email !== 'string' || typeof password !== 'string') return null
   const normalized = email.trim().toLowerCase()
   if (normalized.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) return null
-  if (!password || password.length > 128) return null
+  if (!password) return null
   return { email: normalized, password }
 }
 
@@ -62,6 +64,12 @@ export async function initializeAuth(pool: Pool) {
       password_hash text NOT NULL,
       role text NOT NULL DEFAULT 'fan' CHECK (role IN ('fan', 'admin'))
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS password_nfc boolean NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS username text CHECK (username ~ '^[a-z0-9][a-z0-9_]{2,29}$');
+    UPDATE users SET username = 'fan_' || id::text WHERE username IS NULL;
+    ALTER TABLE users ALTER COLUMN username SET DEFAULT ('fan_' || left(replace(gen_random_uuid()::text, '-', ''), 24));
+    ALTER TABLE users ALTER COLUMN username SET NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS users_username_key ON users (username);
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash text PRIMARY KEY,
       user_id integer NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -88,18 +96,45 @@ export async function initializeAuth(pool: Pool) {
   router.post('/signup', attempts(), json({ limit: '4kb' }), async (request, response) => {
     const credentials = parseCredentials(request.body)
     const name = typeof request.body?.name === 'string' ? request.body.name.trim() : ''
-    if (!credentials || credentials.password.length < 8 || !name || name.length > 80) {
-      response.status(400).json({ error: 'Enter a name, a valid email, and a password with at least 8 characters.' })
+    if (!credentials || !name || name.length > 80) {
+      response.status(400).json({ error: 'Enter a name, a valid email, and a password.' })
       return
     }
-    const passwordHash = await hash(credentials.password, hashOptions)
+    const requestedUsername: unknown = request.body.username
+    const enteredUsername = typeof requestedUsername === 'string' ? requestedUsername.trim() : null
+    if (requestedUsername !== undefined && (enteredUsername === null || !/^[A-Za-z0-9][A-Za-z0-9_]{2,29}$/.test(enteredUsername))) {
+      response.status(400).json({ error: 'Use 3–30 letters, numbers, or underscores for your username. Start with a letter or number.' })
+      return
+    }
+    const username = enteredUsername?.toLowerCase() ?? null
+    const password = credentials.password.normalize('NFC')
+    const passwordError = signupPasswordError(password, credentials.email, name, username)
+    if (passwordError) {
+      response.status(400).json({ error: passwordError })
+      return
+    }
+    let breached: boolean
+    try {
+      breached = await isPwnedPassword(password)
+    } catch {
+      response.status(503).json({ error: 'Password safety check is temporarily unavailable. Try again shortly.' })
+      return
+    }
+    if (breached) {
+      response.status(400).json({ error: 'This password has appeared in a known data breach. Choose a different password.' })
+      return
+    }
+    const passwordHash = await hash(password, hashOptions)
     const database = await pool.connect()
     try {
       await database.query('BEGIN')
       const created = await database.query<User>(
-        `INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)
-         ON CONFLICT (email) DO NOTHING RETURNING id, email, name, role`,
-        [credentials.email, name, passwordHash],
+        username === null
+          ? `INSERT INTO users (email, name, password_hash, password_nfc) VALUES ($1, $2, $3, TRUE)
+             ON CONFLICT (email) DO NOTHING RETURNING id, email, name, username, role`
+          : `INSERT INTO users (email, name, password_hash, password_nfc, username) VALUES ($1, $2, $3, TRUE, $4)
+             ON CONFLICT (email) DO NOTHING RETURNING id, email, name, username, role`,
+        username === null ? [credentials.email, name, passwordHash] : [credentials.email, name, passwordHash, username],
       )
       const user = created.rows[0]
       if (!user) {
@@ -112,6 +147,10 @@ export async function initializeAuth(pool: Pool) {
       sendSession(response, 201, user, session)
     } catch (error) {
       await database.query('ROLLBACK')
+      if (typeof error === 'object' && error !== null && 'constraint' in error && error.constraint === 'users_username_key') {
+        response.status(409).json({ error: 'That username is already taken. Choose another.' })
+        return
+      }
       throw error
     } finally {
       database.release()
@@ -124,23 +163,24 @@ export async function initializeAuth(pool: Pool) {
       response.status(401).json({ error: 'Email or password is incorrect.' })
       return
     }
-    const accounts = await pool.query<Account>('SELECT id, email, name, role, password_hash FROM users WHERE email = $1', [credentials.email])
+    const accounts = await pool.query<Account>('SELECT id, email, name, username, role, password_hash, password_nfc FROM users WHERE email = $1', [credentials.email])
     const account = accounts.rows[0]
-    const valid = await verify(account?.password_hash ?? fallbackHash, credentials.password)
+    const password = account?.password_nfc ? credentials.password.normalize('NFC') : credentials.password
+    const valid = await verify(account?.password_hash ?? fallbackHash, password)
     if (!account || !valid) {
       response.status(401).json({ error: 'Email or password is incorrect.' })
       return
     }
-    const { id, email, name, role } = account
+    const { id, email, name, username, role } = account
     const session = await issueSession(pool, id)
-    sendSession(response, 200, { id, email, name, role }, session)
+    sendSession(response, 200, { id, email, name, username, role }, session)
   })
 
   async function findUser(request: Request) {
     const session = readSession(request)
     if (!session) return null
     const result = await pool.query<User>(
-      `SELECT u.id, u.email, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT u.id, u.email, u.name, u.username, u.role FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 AND s.expires_at > NOW()`, [tokenDigest(session.token)],
     )
     return result.rows[0] ?? null

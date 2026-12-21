@@ -13,6 +13,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 REGRESSION = (
+    ('node', '--import', 'tsx', 'tests/test_password_policy.mjs'),
     ('node', 'tests/test_predictions_api.mjs'),
     ('node', 'tests/test_auth_api.mjs'),
     (sys.executable, 'tests/test_predictions_browser.py'),
@@ -49,8 +50,10 @@ def main():
         port = reserved.getsockname()[1]
     base_url = f'http://127.0.0.1:{port}'
     env = {**os.environ, 'HOST': '127.0.0.1', 'PORT': str(port), 'NODE_ENV': 'production',
-           'KRIKBUZZ_TEST_URL': base_url, 'KRIKBUZZ_TEST_LIVE': '1', 'KRIKBUZZ_TEST_CLIENTS': '50'}
-    server = subprocess.Popen(('node', '--import', 'tsx', 'server/index.ts'), cwd=ROOT, env=env)
+           'KRIKBUZZ_TEST_URL': base_url, 'KRIKBUZZ_TEST_LIVE': '1', 'KRIKBUZZ_TEST_CLIENTS': '50',
+           'KRIKBUZZ_TEST_PWNED_FIXTURE': '1'}
+    server = subprocess.Popen(('node', '--import', './tests/mock_pwned_passwords.mjs', '--import', 'tsx', 'server/index.ts'),
+                              cwd=ROOT, env=env)
     try:
         wait_until_ready(server, base_url)
         for command in REGRESSION:
