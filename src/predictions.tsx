@@ -5,13 +5,14 @@ function overKey(window: PredictionWindow | null | undefined) {
   return window ? `${window.innings}:${window.over}` : ''
 }
 
-export function Predictions({ matchId, revision, onLogin }: {
+export function Predictions({ matchId, revision, viewerId, onLogin }: {
   matchId: string
   revision: string
+  viewerId: number | undefined
   onLogin: () => void
 }) {
   const path = `/api/matches/${matchId}`
-  const [data, setData] = useState<PredictionStatus>()
+  const [state, setState] = useState<{ viewerId: number | undefined; data: PredictionStatus }>()
   const [leaders, setLeaders] = useState<Leader[]>()
   const [selection, setSelection] = useState<{ key: string; bucket: Bucket }>()
   const [receipt, setReceipt] = useState<{ key: string; bucket: Bucket }>()
@@ -29,7 +30,7 @@ export function Predictions({ matchId, revision, onLogin }: {
         const state: PredictionStatus = await prediction.json()
         const ranking: { leaderboard: Leader[] } = await leaderboard.json()
         if (controller.signal.aborted) return
-        setData(state)
+        setState({ viewerId, data: state })
         setLeaders(ranking.leaderboard)
         setLoadError('')
       })
@@ -37,10 +38,11 @@ export function Predictions({ matchId, revision, onLogin }: {
         if (!controller.signal.aborted) setLoadError('Predictions could not be refreshed.')
       })
     return () => controller.abort()
-  }, [path, revision, retry])
+  }, [path, revision, retry, viewerId])
 
+  const data = state?.viewerId === viewerId ? state?.data : undefined
   const window = data?.window
-  const key = overKey(window)
+  const key = `${viewerId ?? 'guest'}:${overKey(window)}`
   const picked = selection?.key === key ? selection.bucket : undefined
   const saved = data?.signedIn ? data.prediction?.bucket ?? (receipt?.key === key ? receipt.bucket : undefined) : undefined
 
@@ -70,7 +72,7 @@ export function Predictions({ matchId, revision, onLogin }: {
   }
 
   return (
-    <aside className="match-sidebar" aria-label="Fan predictions and leaderboard">
+    <>
       <section className="panel prediction-panel" aria-labelledby="prediction-title">
         <h2 id="prediction-title">Predict the over</h2>
         {!data && !loadError && <p>Loading predictions…</p>}
@@ -104,6 +106,6 @@ export function Predictions({ matchId, revision, onLogin }: {
           {leaders.map((leader) => <li key={leader.userId}><span>{leader.name}</span><small className="ranking-username">@{leader.username}</small><strong>{leader.points} pts</strong></li>)}
         </ol>}
       </section>
-    </aside>
+    </>
   )
 }

@@ -3,14 +3,20 @@ import { resolve } from 'node:path'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import pg from 'pg'
 import { WebSocket, WebSocketServer } from 'ws'
-import { initialDeliveryCount, previewBalls, scoreMatch, type Ball } from '../src/match'
+import { initialDeliveryCount, previewBalls, scoreMatch, type Ball, type CommentaryEvent } from '../src/match'
 import type { PredictionWindow } from '../src/prediction-rules'
+import type { ChatEvent } from '../src/chat-types'
 import { initializeAuth } from './auth'
+import { askRoutes } from './ask'
+import { advanceBatting, attributeDelivery, openingPair } from './batting'
+import { chatRoutes, initializeChat } from './chat'
+import { completedCommentary, startCommentaryWorker } from './commentary'
 import { initializePredictions, predictionRoutes, settleOver } from './predictions'
 
 const matchId = 'demo'
 const port = Number(process.env.PORT ?? 3001)
 const connectionString = process.env.DATABASE_URL
+const commentaryEnabled = process.env.AI_COMMENTARY_ENABLED === '1' && Boolean(process.env.OPENROUTER_API_KEY)
 if (!connectionString) throw new Error('Set DATABASE_URL to a PostgreSQL database.')
 
 const pool = new pg.Pool({ connectionString })
@@ -18,7 +24,11 @@ const app = express()
 const server = createServer(app)
 const hub = new WebSocketServer({ noServer: true })
 const subscribers = new Set<(ball: Ball) => void>()
+const chatSubscribers = new Set<(event: ChatEvent) => void>()
+const commentarySubscribers = new Set<(event: CommentaryEvent) => void>()
 const auth = await initializeAuth(pool)
+const ballFields = `'ball' AS type, seq, innings, runs, legal, wicket, label, commentary, batter, batter_runs AS "batterRuns", extras,
+  ai_commentary AS "aiCommentary", (commentary_next_at IS NOT NULL AND $2::boolean) AS "commentaryPending"`
 app.use('/api/auth', auth.router)
 
 function parseSince(value: unknown): number | null {
@@ -30,18 +40,28 @@ function parseSince(value: unknown): number | null {
 
 async function ballsSince(since: number) {
   const result = await pool.query<Ball>(
-    `SELECT 'ball' AS type, seq, innings, runs, legal, wicket, label, commentary
-     FROM balls WHERE match_id = $1 AND seq > $2 ORDER BY seq`,
-    [matchId, since],
+    `SELECT ${ballFields}
+     FROM balls WHERE match_id = $1 AND seq > $3 ORDER BY seq`,
+    [matchId, commentaryEnabled, since],
+  )
+  return result.rows
+}
+
+async function loadCurrentBalls() {
+  const result = await pool.query<Ball>(
+    `SELECT ${ballFields}
+     FROM balls WHERE match_id = $1 AND innings = (SELECT MAX(innings) FROM balls WHERE match_id = $1) ORDER BY seq`,
+    [matchId, commentaryEnabled],
   )
   return result.rows
 }
 
 async function insertBall(ball: Ball, database: Pick<pg.PoolClient, 'query'> = pool) {
   await database.query(
-    `INSERT INTO balls (match_id, seq, innings, runs, legal, wicket, label, commentary)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [matchId, ball.seq, ball.innings, ball.runs, ball.legal, ball.wicket, ball.label, ball.commentary],
+    `INSERT INTO balls (match_id, seq, innings, runs, legal, wicket, label, commentary, batter, batter_runs, extras, commentary_next_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $12 THEN NOW() ELSE NULL END)`,
+    [matchId, ball.seq, ball.innings, ball.runs, ball.legal, ball.wicket, ball.label, ball.commentary,
+      ball.batter, ball.batterRuns, ball.extras, commentaryEnabled],
   )
 }
 
@@ -75,6 +95,11 @@ app.use(`/api/matches/${matchId}`, predictionRoutes({
   pool, matchId, getWindow: predictionWindow, withMatchState,
   findUser: auth.findUser, permitsWrite: auth.permitsWrite,
 }))
+app.use(`/api/matches/${matchId}`, chatRoutes({
+  pool, matchId, findUser: auth.findUser, permitsWrite: auth.permitsWrite,
+  publish: (event) => { for (const subscriber of chatSubscribers) subscriber(event) },
+}))
+app.use(`/api/matches/${matchId}`, askRoutes(loadCurrentBalls))
 app.use('/api', (_request, response) => response.status(404).json({ error: 'Route not found.' }))
 app.use(express.static(resolve('dist')))
 app.use((error: { status?: number; name?: string }, _request: Request, response: Response, next: NextFunction) => {
@@ -94,22 +119,29 @@ server.on('upgrade', (request, socket, head) => {
     socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
     return
   }
-  hub.handleUpgrade(request, socket, head, (client) => void attachClient(client, since))
+  hub.handleUpgrade(request, socket, head, (client) => void attachClient(client, since, {
+    chat: url.searchParams.get('chat') === '1', commentary: url.searchParams.get('commentary') === '1',
+  }))
 })
 
-async function attachClient(client: WebSocket, since: number) {
+async function attachClient(client: WebSocket, since: number, subscriptions: { chat: boolean; commentary: boolean }) {
   const pending: Ball[] = []
+  const pendingCommentary: CommentaryEvent[] = []
   let replaying = true
   let cursor = since
 
-  function send(ball: Ball) {
-    if (ball.seq <= cursor || client.readyState !== WebSocket.OPEN) return
+  function sendEvent(event: Ball | ChatEvent | CommentaryEvent) {
+    if (client.readyState !== WebSocket.OPEN) return false
     if (client.bufferedAmount > 1024 * 1024) {
       client.terminate()
-      return
+      return false
     }
-    client.send(JSON.stringify(ball))
-    cursor = ball.seq
+    client.send(JSON.stringify(event))
+    return true
+  }
+
+  function send(ball: Ball) {
+    if (ball.seq > cursor && sendEvent(ball)) cursor = ball.seq
   }
 
   function receive(ball: Ball) {
@@ -117,16 +149,35 @@ async function attachClient(client: WebSocket, since: number) {
     else send(ball)
   }
 
+  function receiveCommentary(event: CommentaryEvent) {
+    if (replaying) pendingCommentary.push(event)
+    else sendEvent(event)
+  }
+
   subscribers.add(receive)
-  client.once('close', () => subscribers.delete(receive))
+  if (subscriptions.chat) chatSubscribers.add(sendEvent)
+  if (subscriptions.commentary) commentarySubscribers.add(receiveCommentary)
+  client.once('close', () => {
+    subscribers.delete(receive)
+    chatSubscribers.delete(sendEvent)
+    commentarySubscribers.delete(receiveCommentary)
+  })
   client.on('error', () => client.terminate())
   try {
     for (const ball of await ballsSince(since)) send(ball)
     for (const ball of pending) send(ball)
     replaying = false
+    for (const event of pendingCommentary) sendEvent(event)
   } catch (error) {
     console.error('Unable to replay match deliveries:', error)
     client.close(1011, 'Replay temporarily unavailable')
+  }
+  if (subscriptions.commentary && since > 0 && client.readyState === WebSocket.OPEN) {
+    try {
+      for (const event of await completedCommentary(pool, matchId, since)) sendEvent(event)
+    } catch {
+      console.error('Could not replay completed commentary.')
+    }
   }
 }
 
@@ -143,27 +194,41 @@ await pool.query(`
     commentary text NOT NULL,
     PRIMARY KEY (match_id, seq)
   );
+  ALTER TABLE balls ADD COLUMN IF NOT EXISTS batter text;
+  ALTER TABLE balls ADD COLUMN IF NOT EXISTS batter_runs integer;
+  ALTER TABLE balls ADD COLUMN IF NOT EXISTS extras integer CHECK (
+    (batter IS NULL AND batter_runs IS NULL AND extras IS NULL) OR
+    (batter IS NOT NULL AND batter_runs IS NOT NULL AND extras IS NOT NULL AND batter_runs >= 0 AND extras >= 0 AND batter_runs + extras = runs)
+  );
+  CREATE INDEX IF NOT EXISTS balls_match_innings_seq_idx ON balls (match_id, innings, seq);
+  ALTER TABLE balls ADD COLUMN IF NOT EXISTS ai_commentary text;
+  ALTER TABLE balls ADD COLUMN IF NOT EXISTS commentary_next_at timestamptz;
+  ALTER TABLE balls ADD COLUMN IF NOT EXISTS commentary_attempts integer NOT NULL DEFAULT 0;
+  CREATE INDEX IF NOT EXISTS balls_commentary_pending_idx ON balls (match_id, commentary_next_at, seq) WHERE commentary_next_at IS NOT NULL;
   INSERT INTO matches VALUES ('demo', 'Mumbai', 'Bengaluru') ON CONFLICT DO NOTHING;
 `)
 await initializePredictions(pool)
+await initializeChat(pool)
 
 const latest = await pool.query<{ seq: number }>('SELECT COALESCE(MAX(seq), 0) AS seq FROM balls WHERE match_id = $1', [matchId])
 let seq = latest.rows[0].seq
-for (const ball of previewBalls.slice(seq, initialDeliveryCount)) {
-  await insertBall(ball)
-  seq = ball.seq
+let seededBatting = openingPair
+for (const sample of previewBalls.slice(0, initialDeliveryCount)) {
+  const ball = attributeDelivery(sample, seededBatting)
+  if (ball.seq > seq) {
+    await insertBall(ball)
+    seq = ball.seq
+  }
+  seededBatting = advanceBatting(seededBatting, ball)
 }
 
-const currentInnings = await pool.query<Ball>(
-  `SELECT 'ball' AS type, seq, innings, runs, legal, wicket, label, commentary
-   FROM balls WHERE match_id = $1 AND innings = (SELECT MAX(innings) FROM balls WHERE match_id = $1) ORDER BY seq`,
-  [matchId],
-)
-const currentScore = scoreMatch(currentInnings.rows)
-let innings = currentInnings.rows[0].innings
+const currentInnings = await loadCurrentBalls()
+const currentScore = scoreMatch(currentInnings)
+let innings = currentInnings[0].innings
+let batting = currentInnings.reduce(advanceBatting, openingPair)
 let legalBalls = currentScore.legalBalls
 let wickets = currentScore.wickets
-let deliveries = currentInnings.rows.length
+let deliveries = currentInnings.length
 let latestOver = (currentScore.timeline.at(-1)?.over ?? 0) + 1
 let overRuns = currentScore.timeline.filter((ball) => ball.over === Math.floor(legalBalls / 6)).reduce((total, ball) => total + ball.runs, 0)
 let matchQueue = Promise.resolve()
@@ -183,12 +248,14 @@ async function publishDelivery() {
   const nextInnings = legalBalls === 120 || wickets === 10
   const index = nextInnings ? 0 : deliveries % previewBalls.length
   const sample = previewBalls[index]
-  const ball: Ball = {
+  const battingBeforeDelivery = nextInnings ? openingPair : batting
+  const ball = attributeDelivery({
     ...sample,
     seq: seq + 1,
     innings: nextInnings ? innings + 1 : innings,
+    commentaryPending: commentaryEnabled,
     commentary: `${sample.wicket ? 'Wicket' : sample.label === 'Wd' ? 'Wide' : sample.label === 'Nb' ? 'No-ball' : 'Delivery'} · ${sample.runs} ${sample.runs === 1 ? 'run' : 'runs'}.`,
-  }
+  }, battingBeforeDelivery)
 
   const over = Math.floor((nextInnings ? 0 : legalBalls) / 6) + 1
   const nextLegal = (nextInnings ? 0 : legalBalls) + Number(ball.legal)
@@ -216,6 +283,7 @@ async function publishDelivery() {
   deliveries = (nextInnings ? 0 : deliveries) + 1
   legalBalls = nextLegal
   wickets = nextWickets
+  batting = advanceBatting(battingBeforeDelivery, ball)
   latestOver = over
   overRuns = closesOver ? 0 : total
   const publishedBall = { ...ball, publishedAt: Date.now() }
@@ -236,4 +304,7 @@ async function simulate() {
 server.listen(port, process.env.HOST ?? '0.0.0.0', () => {
   console.log(`Krikbuzz Live is listening on port ${port}.`)
   setTimeout(() => void simulate(), 2000)
+  if (commentaryEnabled) startCommentaryWorker(pool, matchId, (event) => {
+    for (const subscriber of commentarySubscribers) subscriber(event)
+  })
 })

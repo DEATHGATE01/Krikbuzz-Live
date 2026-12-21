@@ -88,6 +88,27 @@ h1 { font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.02; letter-spacing: -.0
 .ranking li { padding: 6px 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
 .ranking strong { margin-left: 8px; color: #17241e; }
 .ranking-username { margin-left: 5px; font-size: .75rem; }
+.chat-panel { min-width: 0; }
+.chat-log { min-height: 76px; max-height: 220px; overflow: auto; padding: 4px 16px; }
+.chat-log > p, .chat-notice { padding: 8px 0; color: var(--muted); font-size: .82rem; }
+.chat-notice { padding-inline: 16px; }
+.chat-message { padding-block: 9px; }
+.chat-message + .chat-message { border-top: 1px solid var(--line); }
+.chat-message div { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; overflow-wrap: anywhere; }
+.chat-message strong { font-size: .82rem; }
+.chat-message span, .chat-message time { color: var(--muted); font-size: .72rem; }
+.chat-message time { margin-left: auto; }
+.chat-message p { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .86rem; }
+.chat-composer { padding: 12px 16px; border-top: 1px solid var(--line); }
+.chat-composer label, .ask-panel label { display: block; font-size: .83rem; font-weight: 650; }
+.chat-composer textarea, .ask-panel textarea { width: 100%; margin-top: 5px; padding: 8px; border: 1px solid #abb9ae; border-radius: 7px; font: inherit; resize: vertical; }
+.chat-compose-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.chat-compose-footer span { color: var(--muted); font-size: .78rem; }
+.chat-error { margin-top: 6px; color: #872f21; font-size: .82rem; }
+.ask-panel { min-width: 0; padding: 16px 18px; }
+.ask-panel h2 + p { color: var(--muted); font-size: .85rem; margin-top: 5px; }
+.ask-panel form { margin-top: 12px; }
+.match-answer { margin-top: 12px; background: #eef3e4; border-radius: 7px; padding: 9px; font-size: .86rem; line-height: 1.5; overflow-wrap: anywhere; }
 .panel { background: #fcfdf9; border: 1px solid var(--line); border-radius: 14px; }
 .panel h2 { font-size: 1.08rem; letter-spacing: -.025em; }
 .panel-heading { padding: 16px 19px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); }
@@ -97,6 +118,10 @@ h1 { font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.02; letter-spacing: -.0
 .deliveries li + li { border-top: 1px solid #e9ece4; }
 .deliveries p { line-height: 1.4; font-size: .91rem; }
 .delivery-number { color: var(--muted); font-size: .82rem; font-weight: 650; }
+.delivery-batter { font-weight: 650; }
+.delivery-copy { min-width: 0; overflow-wrap: anywhere; }
+.deliveries .delivery-ai { margin-top: 4px; color: var(--muted); font-size: .79rem; }
+.delivery-ai strong { margin-right: 3px; color: #315537; }
 .ball-chip { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #e9eee6; color: #344438; font-size: .75rem; font-weight: 750; }
 .ball-chip.boundary { background: var(--lime); color: #283718; }
 .ball-chip.wicket { background: #f6dcd4; color: #872f21; }

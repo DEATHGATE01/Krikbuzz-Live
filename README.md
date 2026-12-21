@@ -60,6 +60,22 @@ The first delivery locks the over, including a wide or no-ball. The API and simu
 
 Run `npm.cmd run test:predictions` and `python tests/test_predictions_browser.py` against the same separate test database setup documented above.
 
+## Fan chat
+
+Set `OPENROUTER_API_KEY` in the server environment or local `.env` to enable message moderation. The server sends only message text to OpenRouter and publishes a message after it passes moderation and is stored. Chat history is readable by guests. Posting requires a fan session or Bearer token, and cookie-authenticated writes include `X-Krikbuzz-Request: 1`.
+
+`GET /api/matches/demo/chat` returns the latest 50 messages. `POST /api/matches/demo/chat` takes `{ text }` and returns `422` for blocked content, `429` when a fan submits more than five messages in ten seconds, and `503` if moderation is unavailable. Match clients can subscribe to chat events with `chat=1` on the existing WebSocket. The release runner tests chat delivery in two browsers while the match is live, using an isolated moderation fixture in CI.
+
+## Ask the match
+
+New deliveries persist the striker, batter runs, and extras alongside team totals. `POST /api/matches/demo/ask` takes `{ question }` and returns `{ answer }`. It supports the current innings’ top scorer, score, run rate, and extras. OpenRouter classifies the question into a supported category. The server calculates every figure from PostgreSQL and reports when older deliveries lack batter attribution. The model does not see the stored data or write the answer. Unsupported questions get a scope message. Use the same `OPENROUTER_API_KEY` as fan chat.
+
+## AI ball commentary
+
+Set `AI_COMMENTARY_ENABLED=1` and `OPENROUTER_API_KEY` on the server to turn on continuous commentary. The simulator saves and broadcasts each delivery before a background worker sends its facts to OpenRouter. The model picks one of the server-validated lines that fit that delivery. The worker stores the line and publishes a separate `{ type: "commentary", seq, innings, text }` event to WebSocket clients that request `commentary=1`.
+
+Completed lines appear in REST replay and are also sent on reconnect for balls the browser already saw in the current innings. The worker retries temporary failures, and the original delivery description stays available if the model fails. Continuous commentary is off by default. CI enables it with a simulated provider response that delays the commentary while the score continues to advance.
+
 ## Release checks and fan load tests
 
 With `DATABASE_URL` pointing to a dedicated local PostgreSQL database whose name ends in `_test`, run:
@@ -71,4 +87,4 @@ npm.cmd audit --omit=dev
 python tests/run_ci.py --load
 ```
 
-The runner starts the built app in production mode on a loopback port, runs the API and Chromium regressions, and then runs 100 and 200 concurrent virtual fans. The load scenarios cover authenticated profile reads, predictions, leaderboard reads, WebSocket delivery, replay after disconnect, and fan denial on the admin route. They use distinct fixture sessions to measure concurrent fan activity without changing the login throttle. The report includes WebSocket latency measured from server publish to receipt on the same machine, plus API latency. The same release check is configured in `.github/workflows/ci.yml`.
+The runner starts the built app in production mode on a loopback port, runs the API and Chromium regressions, and then runs 100 and 200 concurrent virtual fans. The load scenarios cover authenticated profile reads, predictions, leaderboard reads, delivery of balls, moderated chat and delayed AI commentary over WebSockets, replay after disconnect, and fan denial on the admin route. They use distinct fixture sessions to measure concurrent fan activity without changing the login throttle. The report includes WebSocket latency measured from server publish to receipt on the same machine, plus API latency. The same release check is configured in `.github/workflows/ci.yml`.

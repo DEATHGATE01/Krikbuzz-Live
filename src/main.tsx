@@ -1,8 +1,11 @@
 import { StrictMode, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { initialDeliveryCount, previewBalls, scoreMatch, type Ball } from './match'
-import { AccountControls, type AuthMode } from './account'
+import { initialDeliveryCount, previewBalls, scoreMatch, type Ball, type CommentaryEvent } from './match'
+import { AccountControls, type AuthMode, type User } from './account'
 import { Predictions } from './predictions'
+import { FanChat } from './chat'
+import { AskMatch } from './ask-panel'
+import { mergeChatMessages, type ChatEvent, type ChatMessage } from './chat-types'
 import './style.css'
 
 function MatchPreview() {
@@ -68,7 +71,8 @@ function LiveMatch() {
   const [status, setStatus] = useState('Connecting…')
   const [connected, setConnected] = useState(false)
   const [authMode, setAuthMode] = useState<AuthMode | null>(null)
-  const [sessionRevision, setSessionRevision] = useState(0)
+  const [viewer, setViewer] = useState<User | null>(null)
+  const [liveMessages, setLiveMessages] = useState<ChatMessage[]>([])
 
   useEffect(() => {
     const requests = new AbortController()
@@ -80,7 +84,7 @@ function LiveMatch() {
     function subscribe() {
       const url = new URL('/ws', window.location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-      url.search = new URLSearchParams({ matchId: selectedMatch.id, since: String(cursor) }).toString()
+      url.search = new URLSearchParams({ matchId: selectedMatch.id, since: String(cursor), chat: '1', commentary: '1' }).toString()
       const connection = new WebSocket(url)
       socket = connection
       connection.onopen = () => {
@@ -90,7 +94,18 @@ function LiveMatch() {
       }
       connection.onmessage = (event) => {
         if (requests.signal.aborted) return
-        const ball = JSON.parse(event.data) as Ball
+        const update = JSON.parse(event.data) as Ball | ChatEvent | CommentaryEvent
+        if (update.type === 'chat') {
+          setLiveMessages((messages) => mergeChatMessages(messages, [update.message]))
+          return
+        }
+        if (update.type === 'commentary') {
+          setBalls((previous) => previous.map((ball) => ball.seq === update.seq && ball.innings === update.innings
+            ? { ...ball, aiCommentary: update.text, commentaryPending: false }
+            : ball))
+          return
+        }
+        const ball = update
         if (ball.type !== 'ball' || ball.seq <= cursor) return
         if (ball.seq !== cursor + 1) {
           connection.close()
@@ -141,12 +156,16 @@ function LiveMatch() {
 
   const score = scoreMatch(balls)
   const latest = score.timeline.at(-1)
-  const predictionRevision = `${sessionRevision}:${connected}:${latest?.innings}:${latest?.over}:${Math.floor(score.legalBalls / 6)}:${score.wickets === 10}`
+  const predictionRevision = `${viewer?.id}:${connected}:${latest?.innings}:${latest?.over}:${Math.floor(score.legalBalls / 6)}:${score.wickets === 10}`
 
   return <MatchCentre match={match} balls={balls} connected={connected} status={status} header={
-    <AccountControls mode={authMode} onModeChange={setAuthMode} onSessionChange={() => setSessionRevision((value) => value + 1)} />
+    <AccountControls mode={authMode} onModeChange={setAuthMode} onSessionChange={setViewer} />
   }>
-    <Predictions key={sessionRevision} matchId={match?.id ?? 'demo'} revision={predictionRevision} onLogin={() => setAuthMode('login')} />
+    <aside className="match-sidebar" aria-label="Match activity">
+      <Predictions matchId={match?.id ?? 'demo'} revision={predictionRevision} viewerId={viewer?.id} onLogin={() => setAuthMode('login')} />
+      <FanChat matchId={match?.id ?? 'demo'} viewerId={viewer?.id} connected={connected} liveMessages={liveMessages} onLogin={() => setAuthMode('login')} />
+      <AskMatch matchId={match?.id ?? 'demo'} />
+    </aside>
   </MatchCentre>
 }
 
@@ -219,7 +238,11 @@ function MatchCentre({ match, balls, connected, status, header, children }: {
                 <li key={ball.seq} data-seq={ball.seq}>
                   <span className="delivery-number">{ball.delivery}</span>
                   <span className={`ball-chip ${ball.wicket ? 'wicket' : ball.runs >= 4 ? 'boundary' : ''}`} aria-hidden="true">{ball.label}</span>
-                  <p>{ball.commentary}</p>
+                  <div className="delivery-copy">
+                    <p>{ball.batter && <span className="delivery-batter">{ball.batter} · </span>}{ball.commentary}</p>
+                    {ball.aiCommentary ? <p className="delivery-ai"><strong>AI commentary</strong> {ball.aiCommentary}</p>
+                      : ball.commentaryPending && <p className="delivery-ai">AI commentary pending</p>}
+                  </div>
                 </li>
               ))}
             </ol>

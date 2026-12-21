@@ -7,8 +7,15 @@ export type Ball = {
   wicket: boolean
   label: string
   commentary: string
+  batter?: string | null
+  batterRuns?: number | null
+  extras?: number | null
+  aiCommentary?: string | null
+  commentaryPending?: boolean
   publishedAt?: number
 }
+
+export type CommentaryEvent = { type: 'commentary'; seq: number; innings: number; text: string | null }
 
 const deliveries: Omit<Ball, 'type' | 'seq' | 'innings'>[] = [
   { runs: 0, legal: true, wicket: false, label: '0', commentary: 'Iyer blocks the opening delivery into the off side.' },

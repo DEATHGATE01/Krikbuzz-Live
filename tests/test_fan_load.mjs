@@ -53,7 +53,7 @@ async function api(path, { token, body, method = body ? 'POST' : 'GET', statuses
 function connect(fan) {
   const url = new URL('/ws', base)
   url.protocol = 'ws:'
-  url.search = new URLSearchParams({ matchId: 'demo', since: String(fan.seq) }).toString()
+  url.search = new URLSearchParams({ matchId: 'demo', since: String(fan.seq), chat: '1', commentary: '1' }).toString()
   const socket = new WebSocket(url)
   const link = { socket, stopping: false, open: false }
   fan.link = link
@@ -62,13 +62,21 @@ function connect(fan) {
   socket.on('close', () => { if (!link.stopping) unexpected.push(`Fan ${fan.id} disconnected unexpectedly`) })
   socket.on('message', (raw) => {
     try {
-      const ball = JSON.parse(raw.toString())
-      assert.equal(ball.type, 'ball')
-      assert.equal(ball.seq, fan.seq + 1, `Fan ${fan.id} saw a gap or duplicate`)
-      fan.seq = ball.seq
+      const event = JSON.parse(raw.toString())
+      if (event.type === 'chat') {
+        fan.chatMessages.add(event.message.id)
+        return
+      }
+      if (event.type === 'commentary') {
+        if (event.text) fan.commentary.add(event.seq)
+        return
+      }
+      assert.equal(event.type, 'ball')
+      assert.equal(event.seq, fan.seq + 1, `Fan ${fan.id} saw a gap or duplicate`)
+      fan.seq = event.seq
       fan.deliveries++
-      if (ball.publishedAt === undefined) fan.replayed++
-      else liveLatencies.push(Date.now() - ball.publishedAt)
+      if (event.publishedAt === undefined) fan.replayed++
+      else liveLatencies.push(Date.now() - event.publishedAt)
     } catch (error) {
       unexpected.push(error.message)
     }
@@ -97,7 +105,10 @@ try {
      FROM generate_series(1, $3::integer) AS entries(number) RETURNING id`, [run, fixtureHash, count],
   )
   for (const [index, row] of rows.entries()) {
-    fans.push({ id: row.id, token: randomBytes(32).toString('base64url'), bucket: buckets[index % 3], seq: 0, deliveries: 0, replayed: 0 })
+    fans.push({
+      id: row.id, token: randomBytes(32).toString('base64url'), bucket: buckets[index % 3],
+      seq: 0, deliveries: 0, replayed: 0, chatMessages: new Set(), commentary: new Set(),
+    })
   }
   await pool.query(
     `INSERT INTO sessions (token_hash, user_id, expires_at)
@@ -120,6 +131,9 @@ try {
   // Keep a handler attached while the websocket scenario runs in parallel.
   viewing.catch((error) => { unexpected.push(error.message) })
 
+  const chat = await api(`${match}/chat`, {
+    token: observer.token, body: { text: 'Nice bowling from the fan load test' }, statuses: [201],
+  })
   const target = await waitFor(async () => (await api(`${match}/predictions`)).data.window, 'an open prediction window')
   const writers = fans.slice(0, Math.floor(count / 2))
   const predictions = await Promise.all(writers.map(async (fan) => {
@@ -131,6 +145,9 @@ try {
   assert.ok(accepted.length >= writers.length * 0.9, `${accepted.length}/${writers.length} concurrent predictions were accepted`)
 
   await waitFor(() => fans.every(({ seq }) => seq > initial), 'first common delivery')
+  await waitFor(() => fans.every(({ chatMessages }) => chatMessages.has(chat.data.message.id)), 'chat delivery to every fan')
+  const commentarySeq = await waitFor(() => [...observer.commentary].find((seq) =>
+    seq > initial && fans.every((fan) => fan.commentary.has(seq))), 'commentary delivery to every fan')
   const observerBefore = observer.seq
   for (const fan of reconnecting) disconnect(fan)
   await waitFor(() => observer.seq >= observerBefore + 2, 'two deliveries during disconnection')
@@ -171,6 +188,9 @@ try {
     reconnected: reconnecting.length,
     websocketDeliveries: fans.reduce((sum, fan) => sum + fan.deliveries, 0),
     liveSamples: liveLatencies.length,
+    chatRecipients: count,
+    commentaryRecipients: count,
+    commentarySeq,
     fanoutP95Ms: percentile(liveLatencies, 0.95),
     fanoutMaxMs: worstLive,
     apiRequests: requestLatencies.length,

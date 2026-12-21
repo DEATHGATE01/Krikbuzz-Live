@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { maximumPasswordLength, minimumPasswordLength, passwordLengthError } from './password-policy'
 
-type User = { id: number; email: string; name: string; username: string; role: 'fan' | 'admin' }
+export type User = { id: number; email: string; name: string; username: string; role: 'fan' | 'admin' }
 export type AuthMode = 'login' | 'signup'
 
 const requestHeaders = { 'X-Krikbuzz-Request': '1' }
@@ -9,7 +9,7 @@ const requestHeaders = { 'X-Krikbuzz-Request': '1' }
 export function AccountControls({ mode, onModeChange, onSessionChange }: {
   mode: AuthMode | null
   onModeChange: (mode: AuthMode | null) => void
-  onSessionChange: () => void
+  onSessionChange: (user: User | null) => void
 }) {
   const [user, setUser] = useState<User | null>(null)
   const [checking, setChecking] = useState(true)
@@ -22,7 +22,10 @@ export function AccountControls({ mode, onModeChange, onSessionChange }: {
       .then(async (response) => {
         if (response.ok) {
           const data: { user: User } = await response.json()
-          if (!request.signal.aborted) setUser(data.user)
+          if (!request.signal.aborted) {
+            setUser(data.user)
+            onSessionChange(data.user)
+          }
         }
       })
       .catch(() => undefined)
@@ -30,7 +33,7 @@ export function AccountControls({ mode, onModeChange, onSessionChange }: {
         if (!request.signal.aborted) setChecking(false)
       })
     return () => request.abort()
-  }, [])
+  }, [onSessionChange])
 
   async function signOut() {
     setSigningOut(true)
@@ -39,7 +42,7 @@ export function AccountControls({ mode, onModeChange, onSessionChange }: {
       const response = await fetch('/api/auth/logout', { method: 'POST', headers: requestHeaders })
       if (!response.ok) throw new Error('Sign-out failed')
       setUser(null)
-      onSessionChange()
+      onSessionChange(null)
       setAccountNotice('Signed out.')
     } catch {
       setAccountNotice('Could not sign out. Try again.')
@@ -64,7 +67,7 @@ export function AccountControls({ mode, onModeChange, onSessionChange }: {
       )}
       {mode && <AuthDialog mode={mode} onModeChange={onModeChange} onDismiss={() => onModeChange(null)} onSuccess={(account) => {
         setUser(account)
-        onSessionChange()
+        onSessionChange(account)
         setAccountNotice('')
         onModeChange(null)
       }} />}
