@@ -81,10 +81,10 @@ export function predictionRoutes({ pool, matchId, getWindow, withMatchState, fin
   router.get('/leaderboard', async (_request, response) => {
     response.set('Cache-Control', 'no-store')
     const result = await pool.query<Leader>(
-      `SELECT u.id AS "userId", u.name, u.username, SUM(p.points)::int AS points
+      `SELECT u.id AS "userId", u.username, SUM(p.points)::int AS points
        FROM predictions p JOIN users u ON u.id = p.user_id
        WHERE p.match_id = $1 AND p.points IS NOT NULL
-       GROUP BY u.id, u.name ORDER BY points DESC, u.name, u.id LIMIT 20`, [matchId],
+       GROUP BY u.id ORDER BY points DESC, u.username, u.id LIMIT 20`, [matchId],
     )
     response.json({ leaderboard: result.rows })
   })

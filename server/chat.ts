@@ -38,7 +38,7 @@ export function chatRoutes({ pool, matchId, findUser, permitsWrite, publish }: {
   router.get('/chat', async (_request, response) => {
     const result = await pool.query<ChatMessage>(
       `SELECT recent.id, recent.text, recent.created_at AS "createdAt",
-        json_build_object('id', u.id, 'name', u.name, 'username', u.username) AS author
+        json_build_object('id', u.id, 'username', u.username) AS author
        FROM (SELECT id, user_id, text, created_at FROM chat_messages WHERE match_id = $1 ORDER BY id DESC LIMIT $2) recent
        JOIN users u ON u.id = recent.user_id ORDER BY recent.id`, [matchId, chatHistoryLimit],
     )
@@ -85,7 +85,7 @@ export function chatRoutes({ pool, matchId, findUser, permitsWrite, publish }: {
       [matchId, user.id, text],
     )
     const { id, createdAt } = saved.rows[0]
-    const author = { id: user.id, name: user.name, username: user.username }
+    const author = { id: user.id, username: user.username }
     const message = { id, author, text: saved.rows[0].text, createdAt: createdAt.toISOString() }
     publish({ type: 'chat', message })
     response.status(201).json({ message })

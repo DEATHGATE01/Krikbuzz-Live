@@ -22,7 +22,8 @@ function request(path, { body, token, method = body ? 'POST' : 'GET' } = {}) {
 
 async function createUser(index) {
   const email = `${scope}-${index}@example.com`
-  const response = await request('/api/auth/signup', { body: { name: `Prediction test ${index}`, email, password } })
+  const username = `predict_${scope.replaceAll('-', '').slice(0, 16)}_${index}`
+  const response = await request('/api/auth/signup', { body: { username, email, password } })
   assert.equal(response.status, 201)
   return { email, ...await response.json() }
 }
@@ -101,6 +102,7 @@ const actual = over.runs <= 5 ? 0 : over.runs <= 10 ? 1 : 2
 const ranking = await (await request(`${match}/leaderboard`)).json()
 for (let index = 0; index < fans.length; index++) {
   const expected = [10, 3, 0][Math.abs(actual - index)]
-  assert.equal(ranking.leaderboard.find((leader) => leader.userId === fans[index].user.id)?.points, expected)
+  const { id: userId, username } = fans[index].user
+  assert.deepEqual(ranking.leaderboard.find((leader) => leader.userId === userId), { userId, username, points: expected })
 }
 console.log(`Predictions API passed: duplicate race, first-delivery lock, and correct/adjacent/wrong scoring for a ${over.runs}-run over.`)

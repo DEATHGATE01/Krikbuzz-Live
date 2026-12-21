@@ -3,7 +3,7 @@ export const chatHistoryLimit = 50
 
 export type ChatMessage = {
   id: number
-  author: { id: number; name: string; username: string }
+  author: { id: number; username: string }
   text: string
   createdAt: string
 }

@@ -59,7 +59,7 @@ def test_live_predictions(browser, base_url):
     page = browser.new_page()
     signup = page.request.post(f'{base_url}/api/auth/signup', data={
         'email': f'prediction-browser-{uuid4()}@example.com',
-        'name': 'Browser Predictor',
+        'username': 'predict_' + uuid4().hex[:16],
         'password': f'Local fixture {uuid4()}',
     })
     assert signup.status == 201

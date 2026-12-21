@@ -6,7 +6,7 @@ export type PredictionStatus = {
   prediction: { bucket: Bucket } | null
   signedIn: boolean
 }
-export type Leader = { userId: number; name: string; username: string; points: number }
+export type Leader = { userId: number; username: string; points: number }
 
 export function bucketFor(runs: number): Bucket {
   if (runs <= 5) return buckets[0]

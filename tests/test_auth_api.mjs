@@ -25,20 +25,20 @@ function request(path, { method = 'GET', body, token, headers = {} } = {}) {
   })
 }
 
-const signup = await request('/api/auth/signup', { method: 'POST', body: { email, name: 'Test Fan', username: username.toUpperCase(), password } })
+const signup = await request('/api/auth/signup', { method: 'POST', body: { email, username: username.toUpperCase(), password } })
 assert.equal(signup.status, 201)
 assert.match(signup.headers.get('set-cookie') ?? '', /HttpOnly/i)
 assert.match(signup.headers.get('cache-control') ?? '', /no-store/i)
 const fan = await signup.json()
-assert.deepEqual(Object.keys(fan.user).sort(), ['email', 'id', 'name', 'role', 'username'])
+assert.deepEqual(Object.keys(fan.user).sort(), ['email', 'id', 'role', 'username'])
 assert.equal(fan.user.username, username)
 assert.equal(fan.user.role, 'fan')
 assert.match(fan.token, /^[A-Za-z0-9_-]{43}$/)
 
-const duplicate = await request('/api/auth/signup', { method: 'POST', body: { email: email.toUpperCase(), name: 'Test Fan', password } })
+const duplicate = await request('/api/auth/signup', { method: 'POST', body: { email: email.toUpperCase(), username: `other_${username}`, password } })
 assert.equal(duplicate.status, 409)
 const duplicateUsername = await request('/api/auth/signup', {
-  method: 'POST', body: { email: `duplicate-${id}@example.com`, name: 'Another Fan', username: username.toUpperCase(), password },
+  method: 'POST', body: { email: `duplicate-${id}@example.com`, username, password },
 })
 assert.equal(duplicateUsername.status, 409)
 assert.match((await duplicateUsername.json()).error, /username is already taken/)
@@ -60,7 +60,7 @@ assert.equal((await request(simulation, { method: 'POST', token: signedIn.token 
 
 const adminFixture = new pg.Pool({ connectionString: process.env.DATABASE_URL })
 try {
-  await adminFixture.query('INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)', [adminEmail, 'Test Admin', await hash(password)])
+  await adminFixture.query('INSERT INTO users (email, password_hash) VALUES ($1, $2)', [adminEmail, await hash(password)])
 } finally {
   await adminFixture.end()
 }
@@ -88,7 +88,7 @@ assert.equal((await request('/api/auth/me', { token: signedIn.token })).status, 
 const pwnedFixture = process.env.KRIKBUZZ_TEST_PWNED_FIXTURE === '1'
 const blockedPassword = pwnedFixture ? 'synthetic pwned test phrase' : 'password123'
 const passwordCheck = await request('/api/auth/signup', {
-  method: 'POST', body: { email: `blocked-${id}@example.com`, name: 'Test Fan', password: blockedPassword },
+  method: 'POST', body: { email: `blocked-${id}@example.com`, username: `blocked_${username}`, password: blockedPassword },
 })
 assert.equal(passwordCheck.status, 400)
 assert.match((await passwordCheck.json()).error, pwnedFixture ? /known data breach/ : /common or too easy/)
@@ -100,6 +100,9 @@ try {
   await db.query('INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)', [legacyEmail, 'Legacy fan', await hash(legacyPassword)])
   const legacyLogin = await request('/api/auth/login', { method: 'POST', body: { email: legacyEmail, password: legacyPassword } })
   assert.equal(legacyLogin.status, 200)
+  const legacyUser = (await legacyLogin.json()).user
+  assert.match(legacyUser.username, /^fan_[0-9a-f]{24}$/)
+  assert.ok(!Object.hasOwn(legacyUser, 'name'))
 } finally {
   await db.query('DELETE FROM users WHERE email = $1', [legacyEmail])
   await db.end()

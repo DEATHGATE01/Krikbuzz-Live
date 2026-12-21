@@ -42,7 +42,7 @@ try {
   assert.equal(accepted.status, 201)
   const { message } = await accepted.json()
   assert.equal(message.text, `Nice bowling ${seed}`)
-  assert.deepEqual(message.author, { id: fans[0].id, username: fans[0].username, name: fans[0].name })
+  assert.deepEqual(message.author, { id: fans[0].id, username: fans[0].username })
   assert.equal((await request(path, { text: 'fixture moderation block' }, token)).status, 422)
   assert.equal((await request(path, { text: 'fixture moderation outage' }, token)).status, 503)
 
