@@ -89,6 +89,49 @@ h1 span { color: #b8baf0; font-size: .64em; letter-spacing: -.04em; }
 .board-over .ball-chip.boundary { color: #1b1441; background: #c0b5ff; }
 .board-over .ball-chip.wicket { color: #481a2a; background: #ffb5c7; }
 
+.crowd-meter, .break-prompt { background: var(--surface); border: 1px solid var(--line); border-radius: 13px; margin-top: 10px; padding: 9px 14px; }
+.crowd-meter { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.crowd-heading { display: grid; flex: 1 1 106px; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 8px; }
+.crowd-heading h2 { font: 700 1rem/1.2 var(--display-font); }
+.crowd-heading > span { color: var(--muted); font-size: .79rem; }
+.crowd-bars { display: flex; grid-column: 1 / -1; height: 6px; border-radius: 5px; overflow: hidden; background: var(--line); }
+.crowd-bars span { flex: 0 0 var(--share, 0%); transition: flex-basis 240ms ease-out; }
+.crowd-bars .react-cheer { background: #654aff; }
+.crowd-bars .react-fire { background: #e26a55; }
+.crowd-bars .react-clap { background: #26846a; }
+.crowd-bars .react-tense { background: #a15ec0; }
+.reaction-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.reaction-buttons button { min-height: 40px; padding: 3px 7px; }
+.reaction-buttons button span + span { margin-left: 3px; }
+.reaction-buttons button[aria-pressed='true'], .break-options button[aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); opacity: 1; }
+.crowd-meter .chat-error { flex-basis: 100%; }
+.break-prompt { padding: 12px 15px; border-left: 4px solid var(--accent); }
+.break-summary { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.break-summary h2 { font: 700 1.15rem/1.2 var(--display-font); }
+.break-summary p, .break-prompt > p { margin-bottom: 3px; color: var(--muted); font-size: .86rem; }
+.break-dismiss { min-width: 38px; min-height: 38px; }
+.break-options { display: flex; gap: 6px; flex-wrap: wrap; margin-block: 8px 4px; }
+.break-options button { display: inline-flex; align-items: center; gap: 8px; }
+.break-options small { color: var(--accent); }
+
+.batting-game > p { margin-block: 8px; color: var(--muted); }
+.game-scores { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-block: 12px; }
+.game-scores > div { display: grid; gap: 3px; padding: 9px; border-radius: 8px; background: var(--accent-soft); }
+.game-scores b { font: 700 1.65rem/1 var(--display-font); color: var(--accent); }
+.game-scores small { color: var(--muted); }
+.game-teams { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; border: 0; }
+.game-teams legend { margin-bottom: 5px; font-weight: 700; }
+.game-teams input { accent-color: var(--accent); }
+.game-pitch { position: relative; height: 61px; margin-top: 12px; border-radius: 8px; overflow: hidden; background: #d0e5d5; border: 1px solid #9cbcaa; }
+.game-crease { position: absolute; inset-block: 10px; left: 60%; width: 4px; background: #fff; box-shadow: 10px 0 #fff; }
+.game-ball { position: absolute; top: calc(50% - 6px); left: 4%; width: 12px; height: 12px; border-radius: 50%; background: #b63d4d; }
+.game-pitch.in-flight .game-ball { animation: bowl 1750ms linear both; }
+@keyframes bowl { from { left: 4%; } to { left: 96%; } }
+@media (prefers-reduced-motion: reduce) {
+  .crowd-bars span { transition: none; }
+  .game-pitch.in-flight .game-ball { animation: none; left: 60%; }
+}
+
 /* Match navigation and content */
 .match-nav { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px; margin-top: 14px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .match-nav a { display: grid; min-height: 43px; padding: 5px 21px; place-items: center; border-radius: 9px; color: var(--muted); font-size: .97rem; font-weight: 700; text-align: center; text-decoration: none; }
@@ -201,6 +244,9 @@ button:disabled { opacity: .55; cursor: default; }
 }
 
 @media (max-width: 410px) {
+  .crowd-meter { padding-inline: 8px; }
+  .crowd-heading { grid-template-columns: 1fr; gap: 1px; }
+  .reaction-buttons button { padding-inline: 5px; }
   .scoreboard { --hero-padding: 15px; }
   .board-main { column-gap: 12px; }
   .score { font-size: clamp(2.85rem, 13vw, 3.7rem); }

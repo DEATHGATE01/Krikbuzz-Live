@@ -9,6 +9,8 @@ import { AccountControls, type AuthMode, type User } from './account'
 import { Predictions } from './predictions'
 import { FanChat } from './chat'
 import { AskMatch } from './ask-panel'
+import { BattingGame } from './batting-game'
+import { MatchCrowd } from './crowd'
 import { mergeChatMessages, type ChatEvent, type ChatMessage } from './chat-types'
 import './style.css'
 
@@ -74,6 +76,7 @@ const matchSections = [
   { id: 'match-predictions', label: 'Predict' },
   { id: 'match-ask', label: 'Ask' },
   { id: 'match-chat', label: 'Chat' },
+  { id: 'match-play', label: 'Play' },
 ] as const
 
 type MatchSection = typeof matchSections[number]['id']
@@ -218,7 +221,9 @@ function LiveMatch() {
     else setSection(id)
   }
 
-  return <MatchCentre match={match} balls={balls} connected={connected} status={status} section={section ?? 'match-feed'} onNavigate={navigateTo} header={
+  return <MatchCentre match={match} balls={balls} connected={connected} status={status} section={section ?? 'match-feed'} onNavigate={navigateTo} crowd={
+    <MatchCrowd matchId={match?.id ?? 'demo'} signedIn={viewer !== null} onLogin={(trigger) => openAuth('login', trigger)} />
+  } header={
     <AccountControls mode={authMode} onOpen={openAuth} onModeChange={setAuthMode} onDismiss={dismissAuth} onSessionChange={setViewer} />
   }>
     <aside className="match-sidebar" aria-label="Match activity">
@@ -229,17 +234,19 @@ function LiveMatch() {
       <div hidden={activeActivity !== 'match-chat'}>
         <FanChat matchId={match?.id ?? 'demo'} viewerId={viewer?.id} visible={activeActivity === 'match-chat'} connected={connected} liveMessages={liveMessages} onLogin={(trigger) => openAuth('login', trigger)} />
       </div>
+      <div hidden={activeActivity !== 'match-play'}><BattingGame visible={activeActivity === 'match-play'} /></div>
     </aside>
   </MatchCentre>
 }
 
-function MatchCentre({ match, balls, connected, status, section, onNavigate, header, children }: {
+function MatchCentre({ match, balls, connected, status, section, onNavigate, crowd, header, children }: {
   match?: Match
   balls: Ball[]
   connected: boolean
   status: string
   section?: MatchSection
   onNavigate?: (id: MatchSection) => void
+  crowd?: ReactNode
   header?: ReactNode
   children?: ReactNode
 }) {
@@ -291,6 +298,7 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, hea
           </div>
         </section>
 
+        {crowd}
         {section && <nav className="match-nav" aria-label="Match sections">
           {matchSections.map(({ id, label }) => <a key={id} href={`#${id}`} aria-current={section === id ? 'location' : undefined} onClick={(event) => {
             if (onNavigate && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
