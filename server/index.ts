@@ -11,6 +11,7 @@ import { askRoutes } from './ask'
 import { advanceBatting, attributeDelivery, openingPair } from './batting'
 import { chatRoutes, initializeChat } from './chat'
 import { completedCommentary, startCommentaryWorker } from './commentary'
+import { initializeCrowd } from './crowd'
 import { initializePredictions, predictionRoutes, settleOver } from './predictions'
 
 const matchId = 'demo'
@@ -100,6 +101,7 @@ app.use(`/api/matches/${matchId}`, chatRoutes({
   publish: (event) => { for (const subscriber of chatSubscribers) subscriber(event) },
 }))
 app.use(`/api/matches/${matchId}`, askRoutes(loadCurrentBalls))
+app.use(`/api/matches/${matchId}`, (request, response, next) => crowd.router(request, response, next))
 app.use('/api', (_request, response) => response.status(404).json({ error: 'Route not found.' }))
 app.use(express.static(resolve('dist')))
 app.use((error: { status?: number; name?: string }, _request: Request, response: Response, next: NextFunction) => {
@@ -232,6 +234,7 @@ let deliveries = currentInnings.length
 let latestOver = (currentScore.timeline.at(-1)?.over ?? 0) + 1
 let overRuns = currentScore.timeline.filter((ball) => ball.over === Math.floor(legalBalls / 6)).reduce((total, ball) => total + ball.runs, 0)
 let matchQueue = Promise.resolve()
+const crowd = await initializeCrowd({ pool, matchId, currentSeq: () => seq, findUser: auth.findUser, permitsWrite: auth.permitsWrite })
 
 function withMatchState<T>(operation: () => Promise<T>) {
   const queued = matchQueue.then(operation)
@@ -286,6 +289,15 @@ async function publishDelivery() {
   batting = advanceBatting(battingBeforeDelivery, ball)
   latestOver = over
   overRuns = closesOver ? 0 : total
+  if (ball.legal && closesOver && wickets < 10) {
+    const breakKind = legalBalls === 30 ? 'strategic'
+      : legalBalls === 60 ? 'drinks'
+      : legalBalls === 48 && innings % 2 === 0 ? 'rain' : null
+    if (breakKind) {
+      try { await crowd.startBreak(ball.seq, breakKind) }
+      catch { console.error('Could not start the match break.') }
+    }
+  }
   const publishedBall = { ...ball, publishedAt: Date.now() }
   for (const subscriber of subscribers) subscriber(publishedBall)
   return publishedBall
@@ -293,11 +305,13 @@ async function publishDelivery() {
 
 async function simulate() {
   try {
-    await withMatchState(publishDelivery)
+    await withMatchState(async () => {
+      if (crowd.delayRemaining() === 0) await publishDelivery()
+    })
   } catch (error) {
     console.error('Unable to publish a demo delivery:', error)
   } finally {
-    setTimeout(() => void simulate(), 2000)
+    setTimeout(() => void simulate(), Math.max(2000, crowd.delayRemaining()))
   }
 }
 

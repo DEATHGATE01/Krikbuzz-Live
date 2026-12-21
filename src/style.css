@@ -95,7 +95,7 @@ h1 span { color: #b8baf0; font-size: .64em; letter-spacing: -.04em; }
 .crowd-heading h2 { font: 700 1rem/1.2 var(--display-font); }
 .crowd-heading > span { color: var(--muted); font-size: .79rem; }
 .crowd-bars { display: flex; grid-column: 1 / -1; height: 6px; border-radius: 5px; overflow: hidden; background: var(--line); }
-.crowd-bars span { flex: 0 0 var(--share, 0%); transition: flex-basis 240ms ease-out; }
+.crowd-bars span { flex: 0 0 0; transition: flex-basis 240ms ease-out; }
 .crowd-bars .react-cheer { background: #654aff; }
 .crowd-bars .react-fire { background: #e26a55; }
 .crowd-bars .react-clap { background: #26846a; }
@@ -237,7 +237,7 @@ button:disabled { opacity: .55; cursor: default; }
   .status { max-width: 8rem; }
   .board-main { padding-top: 16px; padding-bottom: 14px; }
   .match-nav { margin-top: 10px; padding: 4px; }
-  .match-nav a { flex: 1; padding-inline: 4px; font-size: .92rem; }
+  .match-nav a { flex: 1 1 auto; padding-inline: 4px; font-size: .92rem; white-space: nowrap; }
   .columns { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 10px; }
   .live-deliveries { max-height: min(34vh, 16rem); }
   .controls { grid-row: 1; }

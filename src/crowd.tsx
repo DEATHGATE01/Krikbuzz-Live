@@ -15,6 +15,15 @@ export function MatchCrowd({ matchId, signedIn, onLogin }: {
   const [error, setError] = useState('')
   const [dismissed, setDismissed] = useState<number>()
   const [refresh, setRefresh] = useState(0)
+  const [now, setNow] = useState(Date.now)
+  const breakEndsAt = snapshot.matchBreak?.endsAt
+
+  useEffect(() => {
+    if (!breakEndsAt) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 500)
+    return () => window.clearInterval(timer)
+  }, [breakEndsAt])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -69,7 +78,8 @@ export function MatchCrowd({ matchId, signedIn, onLogin }: {
   const total = Object.values(snapshot.counts).reduce((sum, count) => sum + count, 0)
   const matchBreak = snapshot.matchBreak
   const question = matchBreak && breakQuestions[matchBreak.kind]
-  const breakOpen = matchBreak ? matchBreak.correct === null && Date.parse(matchBreak.endsAt) > Date.now() : false
+  const secondsLeft = breakEndsAt ? Math.max(0, Math.ceil((Date.parse(breakEndsAt) - now) / 1000)) : 0
+  const breakOpen = secondsLeft > 0 && matchBreak?.correct === null
   const voteTotal = matchBreak?.totals.reduce((sum, count) => sum + count, 0) ?? 0
 
   return <>
@@ -91,7 +101,7 @@ export function MatchCrowd({ matchId, signedIn, onLogin }: {
     {matchBreak && question && dismissed !== matchBreak.seq && <section className="break-prompt" aria-labelledby="break-question">
       <div className="break-summary">
         <div>
-          <p role="status">{question.label} · {question.kind === 'poll' ? 'Fan poll' : 'Cricket trivia'}</p>
+          <p><span role="status">{question.label} · {question.kind === 'poll' ? 'Fan poll' : 'Cricket trivia'}</span>{breakOpen && <span aria-hidden="true"> · {secondsLeft}s left</span>}</p>
           <h2 id="break-question">{question.question}</h2>
         </div>
         <button className="break-dismiss" type="button" aria-label="Dismiss break question" onClick={() => setDismissed(matchBreak.seq)}>×</button>

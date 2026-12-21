@@ -75,13 +75,13 @@ def test_live_tabs(browser, base_url):
     pages = [browser.new_page(), browser.new_page()]
     for page in pages:
         page.goto(base_url, wait_until="domcontentloaded")
-        expect(page.get_by_role("main").get_by_role("status")).to_have_text("Live")
+        expect(page.get_by_role("region", name="Scoreboard").get_by_role("status")).to_have_text("Live")
 
     first_sequence = int(pages[0].locator("[data-seq]").first.get_attribute("data-seq"))
     second_sequence = int(pages[1].locator("[data-seq]").first.get_attribute("data-seq"))
     next_sequence = max(first_sequence, second_sequence) + 1
     for page in pages:
-        expect(page.locator(f'[data-seq="{next_sequence}"]')).to_be_visible(timeout=5000)
+        expect(page.locator(f'[data-seq="{next_sequence}"]')).to_be_visible(timeout=17000)
         page.close()
 
 

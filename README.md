@@ -70,6 +70,12 @@ Set `OPENROUTER_API_KEY` in the server environment or local `.env` to enable mes
 
 New deliveries persist the striker, batter runs, and extras alongside team totals. `POST /api/matches/demo/ask` takes `{ question }` and returns `{ answer }`. It supports the current innings’ top scorer, score, run rate, and extras. OpenRouter classifies the question into a supported category. The server calculates every figure from PostgreSQL and reports when older deliveries lack batter attribution. The model does not see the stored data or write the answer. Unsupported questions get a scope message. Use the same `OPENROUTER_API_KEY` as fan chat.
 
+## Crowd features and batting challenge
+
+The cheer meter aggregates reactions from the last six deliveries. Each signed-in fan can react once per delivery. The simulator pauses automatically for scheduled demo breaks and opens a poll or trivia question. Guests can see the results. Signed-in fans can answer once per break.
+
+Select **Play** to bat for Mumbai or Bengaluru. Each side scores across six deliveries. Completed overs add to both team totals in the current browser. The batting game is available without an account.
+
 ## AI ball commentary
 
 Set `AI_COMMENTARY_ENABLED=1` and `OPENROUTER_API_KEY` on the server to turn on continuous commentary. The simulator saves and broadcasts each delivery before a background worker sends its facts to OpenRouter. The model picks one of the server-validated lines that fit that delivery. The worker stores the line and publishes a separate `{ type: "commentary", seq, innings, text }` event to WebSocket clients that request `commentary=1`.

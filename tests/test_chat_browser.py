@@ -80,6 +80,13 @@ def test_live_chat(browser, base_url, fans):
     delivery = viewer.locator('[data-seq]').first
     before = delivery.get_attribute('data-seq')
     assert before
+    # Start moderation just after a delivery so a scheduled break does not consume its deadline.
+    expect(delivery).not_to_have_attribute('data-seq', before, timeout=17000)
+    before = delivery.get_attribute('data-seq')
+    break_state = viewer.request.get(f'{base_url}/api/matches/demo/crowd').json()['matchBreak']
+    if break_state and break_state['seq'] == int(before):
+        expect(delivery).not_to_have_attribute('data-seq', before, timeout=17000)
+        before = delivery.get_attribute('data-seq')
 
     message = f'Fixture delayed cricket update {uuid4()}'
     outgoing.get_by_role('textbox', name='Message').fill(message)

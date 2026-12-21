@@ -12,7 +12,11 @@ const storageKey = 'krikbuzz-batting-totals'
 function savedScores(): Scores {
   try {
     const raw: Partial<Scores> | null = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
-    return Object.fromEntries(sides.map((side) => [side, Number.isSafeInteger(raw?.[side]) && raw![side]! >= 0 ? raw![side] : 0])) as Scores
+    const scoreFor = (side: Side) => {
+      const value = raw?.[side]
+      return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0
+    }
+    return { Mumbai: scoreFor('Mumbai'), Bengaluru: scoreFor('Bengaluru') }
   } catch { return emptyScores }
 }
 
@@ -29,12 +33,12 @@ export function BattingGame({ visible }: { visible: boolean }) {
   const [round, setRound] = useState<Scores>(emptyScores)
   const [totals, setTotals] = useState(savedScores)
   const [balls, setBalls] = useState(0)
-  const [phase, setPhase] = useState<'select' | 'ready' | 'bowling' | 'swing' | 'complete'>('select')
+  const [phase, setPhase] = useState<'select' | 'ready' | 'bowling' | 'swing' | 'passed' | 'complete'>('select')
   const [last, setLast] = useState('')
   const launchTime = useRef<number | null>(null)
   const timers = useRef<number[]>([])
   const opponent = side === 'Mumbai' ? 'Bengaluru' : 'Mumbai'
-  const inFlight = phase === 'bowling' || phase === 'swing'
+  const inFlight = phase === 'bowling' || phase === 'swing' || phase === 'passed'
 
   function clearTimers() {
     timers.current.forEach(window.clearTimeout)
@@ -86,11 +90,14 @@ export function BattingGame({ visible }: { visible: boolean }) {
     setPhase('bowling')
     timers.current = [
       window.setTimeout(() => setPhase('swing'), contactTime - 150),
+      window.setTimeout(() => setPhase('passed'), contactTime + 155),
       window.setTimeout(() => finishDelivery(0), duration),
     ]
   }
 
   const result = round[side] === round[opponent] ? 'Over tied.' : round[side] > round[opponent] ? `${side} wins the over.` : `${opponent} wins the over.`
+  const status = phase === 'complete' ? result : phase === 'swing' ? 'Swing now!'
+    : phase === 'bowling' ? 'Ball approaching…' : phase === 'passed' ? 'Ball past the crease…' : last
 
   return <section className="activity-section batting-game" id="match-play" tabIndex={-1} aria-labelledby="batting-title">
     <div className="activity-heading"><h2 id="batting-title">Batting challenge</h2><span className="prediction-over">{balls}/{deliveriesPerRound} balls</span></div>
@@ -102,7 +109,7 @@ export function BattingGame({ visible }: { visible: boolean }) {
       <legend>Choose your team</legend>
       {sides.map((team) => <label key={team}><input type="radio" name="batting-side" checked={side === team} onChange={() => setSide(team)} /> {team}</label>)}
     </fieldset> : phase !== 'complete' && <div className={`game-pitch${inFlight ? ' in-flight' : ''}`} aria-hidden="true"><span className="game-crease" /><span className="game-ball" /></div>}
-    <p className="game-status" role="status">{phase === 'complete' ? result : phase === 'swing' ? 'Swing now!' : phase === 'bowling' ? 'Ball approaching…' : last}</p>
+    <p className="game-status" role="status">{status}</p>
     {phase === 'select' ? <button className="primary" type="button" onClick={start}>Start batting</button>
       : phase === 'complete' ? <button className="primary" type="button" onClick={() => setPhase('select')}>Play another over</button>
         : <button className="primary" type="button" onClick={play}>{inFlight ? 'Swing' : 'Face next ball'}</button>}

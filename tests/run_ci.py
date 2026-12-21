@@ -19,6 +19,7 @@ REGRESSION = (
     (sys.executable, 'tests/test_commentary_browser.py'),
     ('node', 'tests/test_ask_api.mjs'),
     (sys.executable, 'tests/test_ask_browser.py'),
+    (sys.executable, 'tests/test_bonus_browser.py'),
     ('node', 'tests/test_predictions_api.mjs'),
     ('node', 'tests/test_auth_api.mjs'),
     (sys.executable, 'tests/test_predictions_browser.py'),
@@ -73,6 +74,8 @@ def main():
                 print(f'Running {count}-fan load test', flush=True)
                 subprocess.run(('node', 'tests/test_fan_load.mjs'), cwd=ROOT,
                                env={**env, 'KRIKBUZZ_TEST_CLIENTS': count}, check=True, timeout=150)
+        print('Running tests/test_crowd_api.mjs', flush=True)
+        subprocess.run(('node', 'tests/test_crowd_api.mjs'), cwd=ROOT, env=env, check=True, timeout=55)
     finally:
         if server.poll() is None:
             if os.name == 'nt':

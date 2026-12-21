@@ -24,7 +24,7 @@ function deliveries(since, count) {
     const timeout = setTimeout(() => {
       socket.terminate()
       reject(new Error(`Received ${items.length} of ${count} required deliveries`))
-    }, 15000)
+    }, 24000)
 
     socket.on('message', (data) => {
       const event = JSON.parse(data.toString())
