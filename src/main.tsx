@@ -1,0 +1,236 @@
+import { StrictMode, useEffect, useState, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { initialDeliveryCount, previewBalls, scoreMatch, type Ball } from './match'
+import { AccountControls, type AuthMode } from './account'
+import { Predictions } from './predictions'
+import './style.css'
+
+function MatchPreview() {
+  const [deliveryCount, setDeliveryCount] = useState(initialDeliveryCount)
+  const [heldCount, setHeldCount] = useState<number | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  const connected = heldCount === null
+  const finished = deliveryCount === previewBalls.length
+  const visibleCount = heldCount ?? deliveryCount
+
+  useEffect(() => {
+    if (!playing || finished) return
+
+    const timer = window.setInterval(() => {
+      setDeliveryCount((count) => Math.min(count + 1, previewBalls.length))
+    }, 2000)
+    return () => window.clearInterval(timer)
+  }, [playing, finished])
+
+  function toggleConnection() {
+    if (connected) {
+      setHeldCount(deliveryCount)
+      setNotice('Connection paused. The score is held at the last received ball.')
+      return
+    }
+
+    const missed = deliveryCount - heldCount
+    setHeldCount(null)
+    setNotice(missed === 1 ? 'Caught up on 1 delivery.' : `Caught up on ${missed} deliveries.`)
+  }
+
+  function resetPreview() {
+    setDeliveryCount(initialDeliveryCount)
+    setHeldCount(null)
+    setPlaying(false)
+    setNotice('Preview reset.')
+  }
+
+  return <MatchCentre balls={previewBalls.slice(0, visibleCount)} connected={connected} status={connected ? 'Preview connected' : 'Preview offline'}>
+    <aside className="controls panel" aria-labelledby="controls-title">
+      <h2 id="controls-title">Preview controls</h2>
+      <p>Play sample deliveries or pause the connection to see how the scoreboard catches up.</p>
+      <div className="button-row">
+        <button className="primary" disabled={finished} onClick={() => setPlaying(!playing)}>{playing && !finished ? 'Pause playback' : 'Play preview'}</button>
+        <button disabled={finished} onClick={() => setDeliveryCount((count) => Math.min(count + 1, previewBalls.length))}>Next ball</button>
+      </div>
+      <div className="button-row">
+        <button onClick={toggleConnection}>{connected ? 'Go offline' : 'Reconnect'}</button>
+        <button onClick={resetPreview}>Reset</button>
+      </div>
+      <p className="notice" role="status">{finished && connected ? 'End of sample deliveries. Reset to play again.' : notice}</p>
+    </aside>
+  </MatchCentre>
+}
+
+type Match = { id: string; home: string; away: string }
+
+function LiveMatch() {
+  const [match, setMatch] = useState<Match>()
+  const [balls, setBalls] = useState<Ball[]>([])
+  const [status, setStatus] = useState('Connecting…')
+  const [connected, setConnected] = useState(false)
+  const [authMode, setAuthMode] = useState<AuthMode | null>(null)
+  const [sessionRevision, setSessionRevision] = useState(0)
+
+  useEffect(() => {
+    const requests = new AbortController()
+    let socket: WebSocket | undefined
+    let retry: number | undefined
+    let cursor = 0
+    let selectedMatch: Match
+
+    function subscribe() {
+      const url = new URL('/ws', window.location.href)
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+      url.search = new URLSearchParams({ matchId: selectedMatch.id, since: String(cursor) }).toString()
+      const connection = new WebSocket(url)
+      socket = connection
+      connection.onopen = () => {
+        if (requests.signal.aborted) return
+        setConnected(true)
+        setStatus('Live')
+      }
+      connection.onmessage = (event) => {
+        if (requests.signal.aborted) return
+        const ball = JSON.parse(event.data) as Ball
+        if (ball.type !== 'ball' || ball.seq <= cursor) return
+        if (ball.seq !== cursor + 1) {
+          connection.close()
+          return
+        }
+        cursor = ball.seq
+        setBalls((previous) => previous.at(-1)?.innings === ball.innings ? [...previous, ball] : [ball])
+      }
+      connection.onclose = () => {
+        if (requests.signal.aborted) return
+        setConnected(false)
+        setStatus('Reconnecting…')
+        retry = window.setTimeout(subscribe, 1000)
+      }
+    }
+
+    async function loadMatch() {
+      try {
+        const listResponse = await fetch('/api/matches', { signal: requests.signal })
+        if (!listResponse.ok) throw new Error('Unable to load matches')
+        const { matches }: { matches: Match[] } = await listResponse.json()
+        const demo = matches.find((item) => item.id === 'demo')
+        if (!demo) throw new Error('Demo match unavailable')
+        const historyResponse = await fetch(`/api/matches/${demo.id}/balls?since=0`, { signal: requests.signal })
+        if (!historyResponse.ok) throw new Error('Unable to load deliveries')
+        const history: { balls: Ball[] } = await historyResponse.json()
+        if (requests.signal.aborted) return
+        const latest = history.balls.at(-1)
+        selectedMatch = demo
+        cursor = latest?.seq ?? 0
+        setMatch(demo)
+        setBalls(history.balls.filter((ball) => ball.innings === latest?.innings))
+        subscribe()
+      } catch {
+        if (requests.signal.aborted) return
+        setStatus('Match unavailable. Retrying…')
+        retry = window.setTimeout(() => void loadMatch(), 3000)
+      }
+    }
+
+    void loadMatch()
+    return () => {
+      requests.abort()
+      window.clearTimeout(retry)
+      socket?.close()
+    }
+  }, [])
+
+  const score = scoreMatch(balls)
+  const latest = score.timeline.at(-1)
+  const predictionRevision = `${sessionRevision}:${connected}:${latest?.innings}:${latest?.over}:${Math.floor(score.legalBalls / 6)}:${score.wickets === 10}`
+
+  return <MatchCentre match={match} balls={balls} connected={connected} status={status} header={
+    <AccountControls mode={authMode} onModeChange={setAuthMode} onSessionChange={() => setSessionRevision((value) => value + 1)} />
+  }>
+    <Predictions key={sessionRevision} matchId={match?.id ?? 'demo'} revision={predictionRevision} onLogin={() => setAuthMode('login')} />
+  </MatchCentre>
+}
+
+function MatchCentre({ match, balls, connected, status, header, children }: {
+  match?: Match
+  balls: Ball[]
+  connected: boolean
+  status: string
+  header?: ReactNode
+  children?: ReactNode
+}) {
+  const score = scoreMatch(balls)
+  const innings = balls.at(-1)?.innings ?? 1
+  const home = match?.home ?? 'Mumbai'
+  const away = match?.away ?? 'Bengaluru'
+  const batting = innings % 2 === 1 ? home : away
+  const currentOver = score.timeline.at(-1)?.over
+  const overDeliveries = score.timeline.filter((ball) => ball.over === currentOver)
+
+  return (
+    <>
+      <header className="site-header">
+        <div className="header-inner">
+          <span className="brand"><span className="brand-mark" aria-hidden="true">K</span> Krikbuzz<span>Live</span></span>
+          {header ?? <a className="preview-label" href="/">Live match</a>}
+        </div>
+      </header>
+
+      <main className="page">
+        <div className="match-heading">
+          <div>
+            <p className="eyebrow">T20 demo match</p>
+            <h1>{home} vs {away}</h1>
+          </div>
+          <p className={`status ${connected ? '' : 'offline'}`} role="status">
+            <span className="status-dot" aria-hidden="true" />
+            {status}
+          </p>
+        </div>
+
+        <section className="scoreboard" aria-labelledby="scoreboard-title">
+          <div className="board-main">
+            <h2 id="scoreboard-title">Scoreboard</h2>
+            <div className="batting"><span className="team-mark" aria-hidden="true">{batting[0]}</span><div>{batting} <small>Batting · Innings {innings % 2 === 0 ? 2 : 1}</small></div></div>
+            <p className="score" aria-label={`${batting} score ${score.runs} for ${score.wickets}`}>{score.runs}<span>/{score.wickets}</span></p>
+            <dl className="score-metrics">
+              <div><dt>Overs</dt><dd>{score.overs} <span>/ 20</span></dd></div>
+              <div><dt>Run rate</dt><dd>{score.runRate}</dd></div>
+            </dl>
+          </div>
+          <div className="board-over">
+            <h3>Over {(currentOver ?? 0) + 1}</h3>
+            <ol aria-label="Deliveries in this over">
+              {overDeliveries.map((ball) => (
+                <li key={ball.seq} className={`ball-chip ${ball.wicket ? 'wicket' : ball.runs >= 4 ? 'boundary' : ''}`} title={ball.commentary}>{ball.label}</li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        <div className={`columns ${children ? '' : 'single-column'}`}>
+          <section className="feed panel" aria-labelledby="feed-title">
+            <div className="panel-heading">
+              <h2 id="feed-title">Ball by ball</h2>
+              <span>Latest first</span>
+            </div>
+            {balls.length === 0 && <p className="empty-feed">Waiting for the first delivery.</p>}
+            <ol className="deliveries" aria-label="Delivery history">
+              {score.timeline.slice().reverse().map((ball) => (
+                <li key={ball.seq} data-seq={ball.seq}>
+                  <span className="delivery-number">{ball.delivery}</span>
+                  <span className={`ball-chip ${ball.wicket ? 'wicket' : ball.runs >= 4 ? 'boundary' : ''}`} aria-hidden="true">{ball.label}</span>
+                  <p>{ball.commentary}</p>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          {children}
+        </div>
+      </main>
+    </>
+  )
+}
+
+const preview = new URLSearchParams(window.location.search).has('preview')
+createRoot(document.getElementById('root')!).render(<StrictMode>{preview ? <MatchPreview /> : <LiveMatch />}</StrictMode>)

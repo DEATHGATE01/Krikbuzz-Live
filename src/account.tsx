@@ -1,0 +1,140 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+
+type User = { id: number; email: string; name: string; role: 'fan' | 'admin' }
+export type AuthMode = 'login' | 'signup'
+
+const requestHeaders = { 'X-Krikbuzz-Request': '1' }
+
+export function AccountControls({ mode, onModeChange, onSessionChange }: {
+  mode: AuthMode | null
+  onModeChange: (mode: AuthMode | null) => void
+  onSessionChange: () => void
+}) {
+  const [user, setUser] = useState<User | null>(null)
+  const [checking, setChecking] = useState(true)
+  const [accountNotice, setAccountNotice] = useState('')
+  const [signingOut, setSigningOut] = useState(false)
+
+  useEffect(() => {
+    const request = new AbortController()
+    void fetch('/api/auth/me', { signal: request.signal })
+      .then(async (response) => {
+        if (response.ok) {
+          const data: { user: User } = await response.json()
+          if (!request.signal.aborted) setUser(data.user)
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!request.signal.aborted) setChecking(false)
+      })
+    return () => request.abort()
+  }, [])
+
+  async function signOut() {
+    setSigningOut(true)
+    setAccountNotice('')
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST', headers: requestHeaders })
+      if (!response.ok) throw new Error('Sign-out failed')
+      setUser(null)
+      onSessionChange()
+      setAccountNotice('Signed out.')
+    } catch {
+      setAccountNotice('Could not sign out. Try again.')
+    } finally {
+      setSigningOut(false)
+    }
+  }
+
+  return (
+    <div className="account-controls" aria-busy={checking}>
+      <span className="account-notice" role="status">{accountNotice}</span>
+      {user ? (
+        <>
+          <span className="account-name" title={user.name}>{user.name}</span>
+          <button type="button" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
+        </>
+      ) : (
+        <>
+          <button type="button" disabled={checking} onClick={() => onModeChange('login')}>Log in</button>
+          <button className="join" type="button" disabled={checking} onClick={() => onModeChange('signup')}>Sign up</button>
+        </>
+      )}
+      {mode && <AuthDialog mode={mode} onModeChange={onModeChange} onDismiss={() => onModeChange(null)} onSuccess={(account) => {
+        setUser(account)
+        onSessionChange()
+        setAccountNotice('')
+        onModeChange(null)
+      }} />}
+    </div>
+  )
+}
+
+function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
+  mode: AuthMode
+  onModeChange: (mode: AuthMode) => void
+  onDismiss: () => void
+  onSuccess: (user: User) => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const pending = useRef<AbortController | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const signup = mode === 'signup'
+
+  useEffect(() => {
+    const dialog = ref.current
+    dialog?.showModal()
+    return () => { dialog?.close(); pending.current?.abort() }
+  }, [])
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (pending.current) return
+    const fields = new FormData(event.currentTarget)
+    const request = new AbortController()
+    pending.current = request
+    setError('')
+    setBusy(true)
+    try {
+      const response = await fetch(`/api/auth/${mode}`, {
+        method: 'POST',
+        headers: { ...requestHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.fromEntries(fields)),
+        signal: request.signal,
+      })
+      const data = await response.json()
+      if (request.signal.aborted) return
+      if (response.ok) onSuccess(data.user)
+      else setError(data.error ?? 'Could not complete the request. Try again.')
+    } catch {
+      if (!request.signal.aborted) setError('The account service is unavailable. Try again.')
+    } finally {
+      pending.current = null
+      if (!request.signal.aborted) setBusy(false)
+    }
+  }
+
+  return (
+    <dialog ref={ref} className="auth-dialog" aria-labelledby="auth-title" onCancel={(event) => {
+      event.preventDefault()
+      onDismiss()
+    }}>
+      <h2 id="auth-title">{signup ? 'Create your fan account' : 'Log in to Krikbuzz Live'}</h2>
+      <form key={mode} onSubmit={(event) => void submit(event)} aria-busy={busy}>
+        {signup && <label>Display name<input name="name" autoComplete="nickname" autoFocus required maxLength={80} /></label>}
+        <label>Email<input name="email" type="email" autoComplete="username" autoFocus={!signup} required maxLength={254} /></label>
+        <label>Password<input name="password" type="password" autoComplete={signup ? 'new-password' : 'current-password'} required minLength={signup ? 8 : undefined} maxLength={128} aria-describedby={signup ? 'password-hint' : undefined} /></label>
+        {signup && <p id="password-hint">Use at least 8 characters.</p>}
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        <button className="primary" type="submit" disabled={busy}>{busy ? (signup ? 'Creating account…' : 'Logging in…') : (signup ? 'Create account' : 'Log in')}</button>
+      </form>
+      <button className="auth-switch" type="button" disabled={busy} onClick={() => {
+        setError('')
+        onModeChange(signup ? 'login' : 'signup')
+      }}>{signup ? 'Already have an account? Log in' : 'New here? Sign up'}</button>
+      <button className="auth-close" type="button" aria-label="Close account form" onClick={onDismiss}>×</button>
+    </dialog>
+  )
+}

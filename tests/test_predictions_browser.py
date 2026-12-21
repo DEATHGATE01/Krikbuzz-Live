@@ -1,0 +1,82 @@
+import os
+from uuid import uuid4
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def test_predictions_ui(browser, base_url):
+    page = browser.new_page(viewport={'width': 360, 'height': 800})
+    state = {'window': {'innings': 1, 'over': 3}, 'prediction': None, 'signedIn': False}
+    ranking = []
+
+    def predictions(route):
+        if route.request.method == 'GET':
+            route.fulfill(json=state)
+        elif route.request.post_data_json['over'] == 3:
+            assert route.request.post_data_json == {'innings': 1, 'over': 3, 'bucket': '6-10'}
+            state['window'] = {'innings': 1, 'over': 4}
+            ranking.append({'userId': 1, 'name': 'Match Fan', 'points': 10})
+            route.fulfill(status=409, json={'error': 'Predictions for that over are closed.'})
+        else:
+            assert route.request.post_data_json == {'innings': 1, 'over': 4, 'bucket': '11+'}
+            state['prediction'] = {'bucket': '11+'}
+            route.fulfill(status=201, json={'prediction': state['prediction']})
+
+    page.route('**/api/matches/demo/predictions', predictions)
+    page.route('**/api/matches/demo/leaderboard', lambda route: route.fulfill(json={'leaderboard': ranking}))
+    page.route('**/api/auth/me', lambda route: route.fulfill(status=401, json={'error': 'Log in first.'}))
+    page.goto(base_url)
+    panel = page.get_by_role('region', name='Predict the over')
+    leaderboard = page.get_by_role('region', name='Leaderboard')
+    expect(leaderboard).to_contain_text('Scores appear after the first predicted over ends.')
+    panel.get_by_role('button', name='Log in to predict').click()
+    expect(page.get_by_role('dialog')).to_be_visible()
+    page.keyboard.press('Escape')
+
+    state['signedIn'] = True
+    page.reload()
+    expect(panel).to_contain_text('Over 3')
+    submit = panel.get_by_role('button', name='Submit prediction')
+    expect(submit).to_be_disabled()
+    panel.get_by_role('radio', name='6-10', exact=True).check()
+    submit.click()
+    expect(panel.get_by_role('alert')).to_have_text('Predictions for that over are closed.')
+    expect(panel).to_contain_text('Over 4')
+    expect(leaderboard).to_contain_text('Match Fan')
+    expect(leaderboard).to_contain_text('10 pts')
+    panel.get_by_role('radio', name='11+', exact=True).check()
+    submit.click()
+    expect(panel.get_by_role('status')).to_have_text('Prediction saved · 11+ runs')
+    expect(submit).to_have_count(0)
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    page.close()
+
+
+def test_live_predictions(browser, base_url):
+    page = browser.new_page()
+    signup = page.request.post(f'{base_url}/api/auth/signup', data={
+        'email': f'prediction-browser-{uuid4()}@example.com',
+        'name': 'Browser Predictor',
+        'password': f'Local fixture {uuid4()}',
+    })
+    assert signup.status == 201
+    page.goto(base_url, wait_until='domcontentloaded')
+    panel = page.get_by_role('region', name='Predict the over')
+    expect(panel.get_by_role('radio', name='6-10', exact=True)).to_be_visible()
+    panel.get_by_role('radio', name='6-10', exact=True).check()
+    panel.get_by_role('button', name='Submit prediction').click()
+    expect(panel).to_contain_text('Prediction saved · 6-10 runs')
+    page.reload(wait_until='domcontentloaded')
+    expect(panel).to_contain_text('Prediction saved · 6-10 runs')
+    page.close()
+
+
+if __name__ == '__main__':
+    url = os.environ.get('KRIKBUZZ_TEST_URL', 'http://127.0.0.1:5173')
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        test_predictions_ui(browser, url)
+        if os.environ.get('KRIKBUZZ_TEST_LIVE') == '1':
+            test_live_predictions(browser, url)
+        browser.close()
+    print('Predictions browser tests passed.')

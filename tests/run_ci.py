@@ -1,0 +1,79 @@
+import argparse
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+from urllib.error import URLError
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+
+
+ROOT = Path(__file__).resolve().parents[1]
+REGRESSION = (
+    ('node', 'tests/test_predictions_api.mjs'),
+    ('node', 'tests/test_auth_api.mjs'),
+    (sys.executable, 'tests/test_predictions_browser.py'),
+    (sys.executable, 'tests/test_auth_browser.py'),
+    ('node', 'tests/test_live_match.mjs'),
+    (sys.executable, 'tests/test_match_preview.py'),
+)
+
+
+def wait_until_ready(server, base_url):
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and server.poll() is None:
+        try:
+            with urlopen(f'{base_url}/api/health', timeout=1) as response:
+                if json.load(response) == {'status': 'ok'}:
+                    return
+        except (OSError, URLError):
+            time.sleep(0.15)
+    raise RuntimeError('The local release server did not become healthy.')
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Test a built Krikbuzz release against local PostgreSQL.')
+    parser.add_argument('--load', action='store_true', help='Also run 100- and 200-fan load scenarios.')
+    args = parser.parse_args()
+    database = urlsplit(os.environ.get('DATABASE_URL', ''))
+    if database.hostname not in ('localhost', '127.0.0.1', '::1') or not database.path.endswith('_test'):
+        parser.error('DATABASE_URL must point to a dedicated local PostgreSQL database ending in _test.')
+    if not (ROOT / 'dist' / 'index.html').exists():
+        parser.error('Run npm run build first.')
+
+    with socket.socket() as reserved:
+        reserved.bind(('127.0.0.1', 0))
+        port = reserved.getsockname()[1]
+    base_url = f'http://127.0.0.1:{port}'
+    env = {**os.environ, 'HOST': '127.0.0.1', 'PORT': str(port), 'NODE_ENV': 'production',
+           'KRIKBUZZ_TEST_URL': base_url, 'KRIKBUZZ_TEST_LIVE': '1', 'KRIKBUZZ_TEST_CLIENTS': '50'}
+    server = subprocess.Popen(('node', '--import', 'tsx', 'server/index.ts'), cwd=ROOT, env=env)
+    try:
+        wait_until_ready(server, base_url)
+        for command in REGRESSION:
+            print(f'Running {command[-1]}', flush=True)
+            subprocess.run(command, cwd=ROOT, env=env, check=True, timeout=70)
+        if args.load:
+            for count in ('100', '200'):
+                print(f'Running {count}-fan load test', flush=True)
+                subprocess.run(('node', 'tests/test_fan_load.mjs'), cwd=ROOT,
+                               env={**env, 'KRIKBUZZ_TEST_CLIENTS': count}, check=True, timeout=150)
+    finally:
+        if server.poll() is None:
+            if os.name == 'nt':
+                subprocess.run(('taskkill', '/PID', str(server.pid), '/T', '/F'),
+                               capture_output=True, timeout=5)
+            else:
+                server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()
+
+
+if __name__ == '__main__':
+    main()

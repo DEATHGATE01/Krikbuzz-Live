@@ -1,0 +1,70 @@
+# Krikbuzz Live
+
+A mobile-first match centre for an always-running cricket demo. The first feature covers ball-by-ball playback, a scoreboard, and ordered WebSocket replay. The public match does not require an account.
+
+## Run locally
+
+Use Node.js 22+, npm, and PostgreSQL. Set `DATABASE_URL` in `.env` using `.env.example` as a template. The server creates its tables and seeds the `demo` match on first launch.
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+npm.cmd start
+```
+
+Open `http://127.0.0.1:3001`. For frontend development, run `npm.cmd run dev:server` and `npm.cmd run dev` in separate terminals and open the Vite URL. Add `?preview=1` to use the deterministic frontend preview without PostgreSQL. Its playback and connection controls affect only that tab.
+
+## Verify the first feature
+
+With the app running on port 3001, exercise the public API, persisted delivery history, and WebSocket replay with 50 local clients. The test measures fan-out from the time the simulator publishes each committed event.
+
+```powershell
+npm.cmd run test:live
+$env:KRIKBUZZ_TEST_URL = 'http://127.0.0.1:3001'
+$env:KRIKBUZZ_TEST_LIVE = '1'
+python tests/test_match_preview.py
+```
+
+The browser checks use Python Playwright and Chromium. There is one simulator per API process. After a delivery is persisted, the API publishes it to connected clients. A reconnecting browser sends its last sequence number. The server subscribes it before reading the missed rows, buffers incoming deliveries during replay, then discards buffered duplicates by sequence number and switches to live delivery. Keep the API at one instance until simulator ownership and a shared fan-out channel are implemented.
+
+## Accounts and simulation
+
+The public match is available to guests. The header opens the signup and login forms. `POST /api/auth/signup` takes `email`, `password`, and `name`. `POST /api/auth/login` takes `email` and `password`. Both return `{ token, user }`. API clients send the token as `Authorization: Bearer <token>`. The browser uses the HTTP-only session cookie. Set `NODE_ENV=production` on the HTTPS deployment to enable its Secure flag.
+
+Signup always creates a fan. After creating an account through the UI, a database operator can grant it admin access from the project directory:
+
+```powershell
+npm.cmd run admin:grant -- admin@example.com
+```
+
+`POST /api/matches/demo/simulate` returns the next persisted delivery and publishes it to live viewers. The server returns `401` for a guest and `403` for a fan. Cookie-authenticated writes include the `X-Krikbuzz-Request: 1` header.
+
+For integration tests, set `DATABASE_URL` to a separate local test database in the server and test terminals. The API tests create test accounts and exercise the same admin grant command. Start the server, then run:
+
+```powershell
+npm.cmd run test:auth
+$env:KRIKBUZZ_TEST_URL = 'http://127.0.0.1:3001'
+$env:KRIKBUZZ_TEST_LIVE = '1'
+python tests/test_auth_browser.py
+```
+
+## Over predictions
+
+`POST /api/matches/demo/predictions` takes `{ innings, over, bucket }`. The innings ID increases across demo loops. Over numbers start at one, and the buckets are `0-5`, `6-10`, and `11+`. `GET /api/matches/demo/predictions` returns the current prediction window and the signed-in fan's saved pick. `GET /api/matches/demo/leaderboard` returns up to 20 fans ranked by settled points.
+
+The first delivery locks the over, including a wide or no-ball. The API and simulator use the same queue, and a database constraint enforces one pick per fan per over. The final delivery and settlement commit together. An exact bucket earns 10 points. Either adjacent bucket earns 3 points under our interpretation of “the next one.” A final partial over settles if the innings ends all out.
+
+Run `npm.cmd run test:predictions` and `python tests/test_predictions_browser.py` against the same separate test database setup documented above.
+
+## Release checks and fan load tests
+
+With `DATABASE_URL` pointing to a dedicated local PostgreSQL database whose name ends in `_test`, run:
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+npm.cmd audit --omit=dev
+python tests/run_ci.py --load
+```
+
+The runner starts the built app in production mode on a loopback port, runs the API and Chromium regressions, and then runs 100 and 200 concurrent virtual fans. The load scenarios cover authenticated profile reads, predictions, leaderboard reads, WebSocket delivery, replay after disconnect, and fan denial on the admin route. They use distinct fixture sessions to measure concurrent fan activity without changing the login throttle. The report includes WebSocket latency measured from server publish to receipt on the same machine, plus API latency. The same release check is configured in `.github/workflows/ci.yml`.

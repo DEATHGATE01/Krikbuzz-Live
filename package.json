@@ -1,0 +1,35 @@
+{
+  "name": "krikbuzz-live",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "node --env-file-if-exists=.env --import tsx --watch server/index.ts",
+    "build": "tsc --noEmit && vite build",
+    "start": "node --env-file-if-exists=.env --import tsx server/index.ts",
+    "admin:grant": "node --env-file-if-exists=.env --import tsx server/grant-admin.ts",
+    "test:auth": "node tests/test_auth_api.mjs",
+    "test:predictions": "node tests/test_predictions_api.mjs",
+    "test:live": "node tests/test_live_match.mjs"
+  },
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.16",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
