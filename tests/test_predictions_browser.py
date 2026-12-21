@@ -15,7 +15,7 @@ def test_predictions_ui(browser, base_url):
         elif route.request.post_data_json['over'] == 3:
             assert route.request.post_data_json == {'innings': 1, 'over': 3, 'bucket': '6-10'}
             state['window'] = {'innings': 1, 'over': 4}
-            ranking.append({'userId': 1, 'name': 'Match Fan', 'username': 'match_fan', 'points': 10})
+            ranking.append({'userId': 1, 'username': 'match_fan', 'points': 10})
             route.fulfill(status=409, json={'error': 'Predictions for that over are closed.'})
         else:
             assert route.request.post_data_json == {'innings': 1, 'over': 4, 'bucket': '11+'}
@@ -45,7 +45,6 @@ def test_predictions_ui(browser, base_url):
     submit.click()
     expect(panel.get_by_role('alert')).to_have_text('Predictions for that over are closed.')
     expect(panel).to_contain_text('Over 4')
-    expect(leaderboard).to_contain_text('Match Fan')
     expect(leaderboard).to_contain_text('@match_fan')
     expect(leaderboard).to_contain_text('10 pts')
     panel.get_by_role('radio', name='11+', exact=True).check()

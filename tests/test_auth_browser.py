@@ -5,10 +5,9 @@ from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
 
 
-def fill_account_form(dialog, email, password, name=None, username=None):
-    if name is not None:
-        dialog.get_by_role('textbox', name='Display name').fill(name)
-        dialog.get_by_role('textbox', name='Username').fill(username or 'fan_' + uuid4().hex[:16])
+def fill_account_form(dialog, email, password, username=None):
+    if username is not None:
+        dialog.get_by_role('textbox', name='Username').fill(username)
     dialog.get_by_role('textbox', name='Email').fill(email)
     dialog.get_by_label('Password', exact=True).fill(password)
 
@@ -17,7 +16,7 @@ def test_account_preview(browser, base_url):
     page = browser.new_page(viewport={'width': 360, 'height': 800})
     page.route('**/api/auth/me', lambda route: route.fulfill(status=401, json={'error': 'Log in first.'}))
     sign_up = page.get_by_role('button', name='Sign up', exact=True)
-    user = {'id': 1, 'name': 'Preview Fan', 'username': 'preview_fan', 'email': 'preview@example.com', 'role': 'fan'}
+    user = {'id': 1, 'username': 'preview_fan', 'email': 'preview@example.com', 'role': 'fan'}
     requests = []
 
     def submit_fixture(route):
@@ -41,8 +40,10 @@ def test_account_preview(browser, base_url):
 
     sign_up.click()
     expect(dialog.get_by_role('heading')).to_have_text('Create your fan account')
-    fill_account_form(dialog, user['email'], '🔒' * 7, user['name'], user['username'])
     username_field = dialog.get_by_role('textbox', name='Username')
+    expect(username_field).to_be_focused()
+    expect(dialog.get_by_role('textbox', name='Display name')).to_have_count(0)
+    fill_account_form(dialog, user['email'], '🔒' * 7, user['username'])
     username_field.fill('bad username')
     assert not username_field.evaluate('(input) => input.validity.valid')
     username_field.fill(user['username'])
@@ -63,8 +64,8 @@ def test_account_preview(browser, base_url):
     dialog.get_by_role('button', name='Hide password').click()
     expect(field).to_have_attribute('type', 'password')
     dialog.get_by_role('button', name='Create account').click()
-    expect(page.get_by_text(user['name'], exact=True)).to_be_visible()
-    assert requests == [{'name': user['name'], 'username': user['username'], 'email': user['email'], 'password': password}]
+    expect(page.get_by_text('@' + user['username'], exact=True)).to_be_visible()
+    assert requests == [{'username': user['username'], 'email': user['email'], 'password': password}]
     page.get_by_role('button', name='Sign out').click()
     expect(sign_up).to_be_visible()
     page.close()
@@ -74,16 +75,17 @@ def test_live_account(browser, base_url):
     page = browser.new_page()
     page.goto(base_url)
     email = f'browser-{uuid4()}@example.com'
+    username = 'fan_' + uuid4().hex[:16]
     password = f'Local fixture {uuid4()}'
     sign_up = page.get_by_role('button', name='Sign up', exact=True)
     log_in = page.get_by_role('button', name='Log in', exact=True)
     page.get_by_role('button', name='Sign up', exact=True).click()
     dialog = page.get_by_role('dialog')
-    fill_account_form(dialog, email, password, 'Browser Fan')
+    fill_account_form(dialog, email, password, username)
     dialog.get_by_role('button', name='Create account').click()
-    expect(page.get_by_text('Browser Fan', exact=True)).to_be_visible()
+    expect(page.get_by_text('@' + username, exact=True)).to_be_visible()
     page.reload()
-    expect(page.get_by_text('Browser Fan', exact=True)).to_be_visible()
+    expect(page.get_by_text('@' + username, exact=True)).to_be_visible()
     page.get_by_role('button', name='Sign out').click()
     expect(sign_up).to_be_visible()
     log_in.click()
@@ -92,7 +94,7 @@ def test_live_account(browser, base_url):
     expect(dialog.get_by_role('alert')).to_have_text('Email or password is incorrect.')
     dialog.get_by_label('Password', exact=True).fill(password)
     dialog.get_by_role('button', name='Log in', exact=True).click()
-    expect(page.get_by_text('Browser Fan', exact=True)).to_be_visible()
+    expect(page.get_by_text('@' + username, exact=True)).to_be_visible()
     page.close()
 
 

@@ -7,7 +7,7 @@ from playwright.sync_api import expect, sync_playwright
 
 def test_chat_ui(browser, base_url):
     page = browser.new_page(viewport={'width': 360, 'height': 800})
-    user = {'id': 1, 'email': 'chat@example.test', 'name': 'Mumbai Fan', 'username': 'mumbai_fan', 'role': 'fan'}
+    user = {'id': 1, 'email': 'chat@example.test', 'username': 'mumbai_fan', 'role': 'fan'}
     messages = []
     signed_in = False
 

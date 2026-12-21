@@ -109,7 +109,7 @@ export function Predictions({ matchId, revision, viewerId, onLogin }: {
         {leaders?.length === 0 && <p>Scores appear after the first predicted over ends.</p>}
         {leaders && leaders.length > 0 && <ol className="ranking" aria-label="Fan rankings" tabIndex={leaders.length > 4 ? 0 : undefined}>
           {leaders.map((leader) => <li key={leader.userId}>
-            <div className="ranking-row"><span>{leader.name} <small className="ranking-username">@{leader.username}</small></span><strong>{leader.points} pts</strong></div>
+            <div className="ranking-row"><span>@{leader.username}</span><strong>{leader.points} pts</strong></div>
           </li>)}
         </ol>}
       </section>

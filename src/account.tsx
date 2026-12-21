@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { maximumPasswordLength, minimumPasswordLength, passwordLengthError } from './password-policy'
 
-export type User = { id: number; email: string; name: string; username: string; role: 'fan' | 'admin' }
+export type User = { id: number; email: string; username: string; role: 'fan' | 'admin' }
 export type AuthMode = 'login' | 'signup'
 
 const requestHeaders = { 'X-Krikbuzz-Request': '1' }
@@ -58,7 +58,7 @@ export function AccountControls({ mode, onOpen, onModeChange, onDismiss, onSessi
       <span className="account-notice" role="status">{accountNotice}</span>
       {user ? (
         <>
-          <span className="account-name" title={`${user.name} (@${user.username})`}>{user.name}</span>
+          <span className="account-name" title={`@${user.username}`}>@{user.username}</span>
           <button type="button" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
         </>
       ) : (
@@ -140,8 +140,7 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
     }}>
       <h2 id="auth-title">{signup ? 'Create your fan account' : 'Log in to Krikbuzz Live'}</h2>
       <form key={mode} onSubmit={(event) => void submit(event)} aria-busy={busy}>
-        {signup && <label>Display name<input name="name" autoComplete="nickname" autoFocus required maxLength={80} /></label>}
-        {signup && <label>Username<input name="username" autoComplete="off" autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={30} pattern="[A-Za-z0-9][A-Za-z0-9_]{2,29}" aria-describedby="username-hint" /></label>}
+        {signup && <label>Username<input name="username" autoComplete="off" autoFocus autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={30} pattern="[A-Za-z0-9][A-Za-z0-9_]{2,29}" aria-describedby="username-hint" /></label>}
         {signup && <p id="username-hint">Use 3–30 letters, numbers, or underscores. Start with a letter or number.</p>}
         <label>Email<input name="email" type="email" autoComplete="username" autoFocus={!signup} required maxLength={254} /></label>
         <div className="password-field">

@@ -89,7 +89,7 @@ export function FanChat({ matchId, viewerId, visible, connected, liveMessages, o
         {messages.length === 0 && !loadError && <p>{loaded ? 'No messages yet.' : 'Loading chat…'}</p>}
         {messages.map(({ id, author, text: body, createdAt }) => (
           <article className="chat-message" key={id}>
-            <div className="chat-byline"><strong>{author.name}</strong><span>@{author.username}</span><time dateTime={createdAt}>{displayTime.format(new Date(createdAt))}</time></div>
+            <div className="chat-byline"><strong>@{author.username}</strong><time dateTime={createdAt}>{displayTime.format(new Date(createdAt))}</time></div>
             <p>{body}</p>
           </article>
         ))}
