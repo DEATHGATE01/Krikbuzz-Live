@@ -9,7 +9,7 @@ export function Predictions({ matchId, revision, viewerId, onLogin }: {
   matchId: string
   revision: string
   viewerId: number | undefined
-  onLogin: () => void
+  onLogin: (trigger: HTMLButtonElement) => void
 }) {
   const path = `/api/matches/${matchId}`
   const [state, setState] = useState<{ viewerId: number | undefined; data: PredictionStatus }>()
@@ -73,13 +73,13 @@ export function Predictions({ matchId, revision, viewerId, onLogin }: {
 
   return (
     <>
-      <section className="panel prediction-panel" aria-labelledby="prediction-title">
+      <section className="panel prediction-panel" id="match-predictions" tabIndex={-1} aria-labelledby="prediction-title">
         <h2 id="prediction-title">Predict the over</h2>
         {!data && !loadError && <p>Loading predictions…</p>}
         {loadError && <p role="alert">{loadError} <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></p>}
         {data && !window && <p>Predictions reopen for the next innings.</p>}
-        {window && <p>Innings {window.innings} · Over {window.over}</p>}
-        {window && !data?.signedIn && <button className="primary" type="button" onClick={onLogin}>Log in to predict</button>}
+        {window && <p>Over {window.over}</p>}
+        {window && !data?.signedIn && <button className="primary" type="button" onClick={(event) => onLogin(event.currentTarget)}>Log in to predict</button>}
         {window && data?.signedIn && (saved ? (
           <p className="prediction-saved" role="status">Prediction saved · {saved} runs</p>
         ) : (

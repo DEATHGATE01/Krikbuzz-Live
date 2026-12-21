@@ -1,11 +1,17 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { maxMatchQuestionLength } from './match-question'
+
+const suggestedQuestions = [
+  { label: 'Top scorer', question: 'Who is the top scorer?' },
+  { label: 'Run rate', question: 'What is the run rate?' },
+]
 
 export function AskMatch({ matchId }: { matchId: string }) {
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const questionField = useRef<HTMLTextAreaElement>(null)
   const text = question.trim()
   const length = [...text].length
 
@@ -32,12 +38,18 @@ export function AskMatch({ matchId }: { matchId: string }) {
   }
 
   return (
-    <section className="panel ask-panel" aria-labelledby="ask-title">
+    <section className="panel ask-panel" id="match-ask" tabIndex={-1} aria-labelledby="ask-title">
       <h2 id="ask-title">Ask the match</h2>
       <p>Ask about the current innings.</p>
+      <div className="ask-suggestions" role="group" aria-label="Suggested match questions">
+        {suggestedQuestions.map(({ label, question }) => <button key={question} type="button" disabled={pending} onClick={() => {
+          setQuestion(question)
+          questionField.current?.focus()
+        }}>{label}</button>)}
+      </div>
       <form onSubmit={(event) => void ask(event)}>
         <label htmlFor="match-question">Your question</label>
-        <textarea id="match-question" rows={2} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Who is the top scorer?" disabled={pending} aria-describedby="match-question-length" />
+        <textarea ref={questionField} id="match-question" rows={2} value={question} onChange={(event) => setQuestion(event.target.value)} disabled={pending} aria-describedby="match-question-length" />
         <div className="chat-compose-footer">
           <span id="match-question-length">{length}/{maxMatchQuestionLength}</span>
           <button className="primary" type="submit" disabled={!text || length > maxMatchQuestionLength || pending}>{pending ? 'Checking match data…' : 'Ask'}</button>

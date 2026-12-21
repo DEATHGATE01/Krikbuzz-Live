@@ -1,5 +1,9 @@
-import { StrictMode, useEffect, useState, type ReactNode } from 'react'
+import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource/barlow-condensed/latin-700.css'
+import '@fontsource/source-sans-3/latin-400.css'
+import '@fontsource/source-sans-3/latin-600.css'
+import '@fontsource/source-sans-3/latin-700.css'
 import { initialDeliveryCount, previewBalls, scoreMatch, type Ball, type CommentaryEvent } from './match'
 import { AccountControls, type AuthMode, type User } from './account'
 import { Predictions } from './predictions'
@@ -71,6 +75,7 @@ function LiveMatch() {
   const [status, setStatus] = useState('Connecting…')
   const [connected, setConnected] = useState(false)
   const [authMode, setAuthMode] = useState<AuthMode | null>(null)
+  const authTrigger = useRef<HTMLButtonElement>(null)
   const [viewer, setViewer] = useState<User | null>(null)
   const [liveMessages, setLiveMessages] = useState<ChatMessage[]>([])
 
@@ -158,22 +163,33 @@ function LiveMatch() {
   const latest = score.timeline.at(-1)
   const predictionRevision = `${viewer?.id}:${connected}:${latest?.innings}:${latest?.over}:${Math.floor(score.legalBalls / 6)}:${score.wickets === 10}`
 
-  return <MatchCentre match={match} balls={balls} connected={connected} status={status} header={
-    <AccountControls mode={authMode} onModeChange={setAuthMode} onSessionChange={setViewer} />
+  function openAuth(mode: AuthMode, trigger: HTMLButtonElement) {
+    authTrigger.current = trigger
+    setAuthMode(mode)
+  }
+
+  function dismissAuth() {
+    setAuthMode(null)
+    authTrigger.current?.focus({ preventScroll: true })
+  }
+
+  return <MatchCentre match={match} balls={balls} connected={connected} status={status} activity header={
+    <AccountControls mode={authMode} onOpen={openAuth} onModeChange={setAuthMode} onDismiss={dismissAuth} onSessionChange={setViewer} />
   }>
     <aside className="match-sidebar" aria-label="Match activity">
-      <Predictions matchId={match?.id ?? 'demo'} revision={predictionRevision} viewerId={viewer?.id} onLogin={() => setAuthMode('login')} />
-      <FanChat matchId={match?.id ?? 'demo'} viewerId={viewer?.id} connected={connected} liveMessages={liveMessages} onLogin={() => setAuthMode('login')} />
+      <Predictions matchId={match?.id ?? 'demo'} revision={predictionRevision} viewerId={viewer?.id} onLogin={(trigger) => openAuth('login', trigger)} />
+      <FanChat matchId={match?.id ?? 'demo'} viewerId={viewer?.id} connected={connected} liveMessages={liveMessages} onLogin={(trigger) => openAuth('login', trigger)} />
       <AskMatch matchId={match?.id ?? 'demo'} />
     </aside>
   </MatchCentre>
 }
 
-function MatchCentre({ match, balls, connected, status, header, children }: {
+function MatchCentre({ match, balls, connected, status, activity, header, children }: {
   match?: Match
   balls: Ball[]
   connected: boolean
   status: string
+  activity?: boolean
   header?: ReactNode
   children?: ReactNode
 }) {
@@ -226,16 +242,23 @@ function MatchCentre({ match, balls, connected, status, header, children }: {
           </div>
         </section>
 
+        {activity && <nav className="match-nav" aria-label="Match sections">
+          <a href="#match-feed">Ball by ball</a>
+          <a href="#match-predictions">Predict</a>
+          <a href="#match-chat">Chat</a>
+          <a href="#match-ask">Ask</a>
+        </nav>}
+
         <div className={`columns ${children ? '' : 'single-column'}`}>
-          <section className="feed panel" aria-labelledby="feed-title">
+          <section className="feed panel" id="match-feed" tabIndex={-1} aria-labelledby="feed-title">
             <div className="panel-heading">
               <h2 id="feed-title">Ball by ball</h2>
               <span>Latest first</span>
             </div>
             {balls.length === 0 && <p className="empty-feed">Waiting for the first delivery.</p>}
-            <ol className="deliveries" aria-label="Delivery history">
-              {score.timeline.slice().reverse().map((ball) => (
-                <li key={ball.seq} data-seq={ball.seq}>
+            <ol className={`deliveries${activity ? ' live-deliveries' : ''}`} aria-label="Delivery history" tabIndex={activity && balls.length > 0 ? 0 : undefined}>
+              {score.timeline.slice().reverse().map((ball, index) => (
+                <li key={ball.seq} data-seq={ball.seq} className={index === 0 ? 'latest-delivery' : undefined}>
                   <span className="delivery-number">{ball.delivery}</span>
                   <span className={`ball-chip ${ball.wicket ? 'wicket' : ball.runs >= 4 ? 'boundary' : ''}`} aria-hidden="true">{ball.label}</span>
                   <div className="delivery-copy">

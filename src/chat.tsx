@@ -8,7 +8,7 @@ export function FanChat({ matchId, viewerId, connected, liveMessages, onLogin }:
   viewerId: number | undefined
   connected: boolean
   liveMessages: ChatMessage[]
-  onLogin: () => void
+  onLogin: (trigger: HTMLButtonElement) => void
 }) {
   const path = `/api/matches/${matchId}/chat`
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -78,7 +78,7 @@ export function FanChat({ matchId, viewerId, connected, liveMessages, onLogin }:
   }
 
   return (
-    <section className="panel chat-panel" aria-labelledby="chat-title">
+    <section className="panel chat-panel" id="match-chat" tabIndex={-1} aria-labelledby="chat-title">
       <div className="panel-heading">
         <h2 id="chat-title">Fan chat</h2>
         <span>{connected ? 'Live' : 'Connecting…'}</span>
@@ -94,7 +94,7 @@ export function FanChat({ matchId, viewerId, connected, liveMessages, onLogin }:
         ))}
       </div>
       {viewerId === undefined ? (
-        <div className="chat-composer"><button className="primary" type="button" onClick={onLogin}>Log in to chat</button></div>
+        <div className="chat-composer"><button className="primary" type="button" onClick={(event) => onLogin(event.currentTarget)}>Log in to chat</button></div>
       ) : (
         <form className="chat-composer" onSubmit={(event) => void send(event)}>
           <label htmlFor="chat-message">Message</label>

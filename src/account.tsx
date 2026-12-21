@@ -6,9 +6,11 @@ export type AuthMode = 'login' | 'signup'
 
 const requestHeaders = { 'X-Krikbuzz-Request': '1' }
 
-export function AccountControls({ mode, onModeChange, onSessionChange }: {
+export function AccountControls({ mode, onOpen, onModeChange, onDismiss, onSessionChange }: {
   mode: AuthMode | null
+  onOpen: (mode: AuthMode, trigger: HTMLButtonElement) => void
   onModeChange: (mode: AuthMode | null) => void
+  onDismiss: () => void
   onSessionChange: (user: User | null) => void
 }) {
   const [user, setUser] = useState<User | null>(null)
@@ -61,11 +63,11 @@ export function AccountControls({ mode, onModeChange, onSessionChange }: {
         </>
       ) : (
         <>
-          <button type="button" disabled={checking} onClick={() => onModeChange('login')}>Log in</button>
-          <button className="join" type="button" disabled={checking} onClick={() => onModeChange('signup')}>Sign up</button>
+          <button type="button" disabled={checking} onClick={(event) => onOpen('login', event.currentTarget)}>Log in</button>
+          <button className="join" type="button" disabled={checking} onClick={(event) => onOpen('signup', event.currentTarget)}>Sign up</button>
         </>
       )}
-      {mode && <AuthDialog mode={mode} onModeChange={onModeChange} onDismiss={() => onModeChange(null)} onSuccess={(account) => {
+      {mode && <AuthDialog mode={mode} onModeChange={onModeChange} onDismiss={onDismiss} onSuccess={(account) => {
         setUser(account)
         onSessionChange(account)
         setAccountNotice('')
@@ -93,6 +95,11 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
     dialog?.showModal()
     return () => { dialog?.close(); pending.current?.abort() }
   }, [])
+
+  function dismiss() {
+    ref.current?.close()
+    onDismiss()
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -129,7 +136,7 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
   return (
     <dialog ref={ref} className="auth-dialog" aria-labelledby="auth-title" onCancel={(event) => {
       event.preventDefault()
-      onDismiss()
+      dismiss()
     }}>
       <h2 id="auth-title">{signup ? 'Create your fan account' : 'Log in to Krikbuzz Live'}</h2>
       <form key={mode} onSubmit={(event) => void submit(event)} aria-busy={busy}>
@@ -150,7 +157,7 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
         setPasswordVisible(false)
         onModeChange(signup ? 'login' : 'signup')
       }}>{signup ? 'Already have an account? Log in' : 'New here? Sign up'}</button>
-      <button className="auth-close" type="button" aria-label="Close account form" onClick={onDismiss}>×</button>
+      <button className="auth-close" type="button" aria-label="Close account form" onClick={dismiss}>×</button>
     </dialog>
   )
 }

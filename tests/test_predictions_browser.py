@@ -29,13 +29,16 @@ def test_predictions_ui(browser, base_url):
     panel = page.get_by_role('region', name='Predict the over')
     leaderboard = page.get_by_role('region', name='Leaderboard')
     expect(leaderboard).to_contain_text('Scores appear after the first predicted over ends.')
-    panel.get_by_role('button', name='Log in to predict').click()
+    login = panel.get_by_role('button', name='Log in to predict')
+    login.click()
     expect(page.get_by_role('dialog')).to_be_visible()
     page.keyboard.press('Escape')
+    expect(login).to_be_focused()
 
     state['signedIn'] = True
     page.reload()
     expect(panel).to_contain_text('Over 3')
+    expect(panel).not_to_contain_text('Innings 1')
     submit = panel.get_by_role('button', name='Submit prediction')
     expect(submit).to_be_disabled()
     panel.get_by_role('radio', name='6-10', exact=True).check()

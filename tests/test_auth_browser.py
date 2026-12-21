@@ -28,7 +28,8 @@ def test_account_preview(browser, base_url):
     page.route('**/api/auth/login', lambda route: route.fulfill(status=401, json={'error': 'Email or password is incorrect.'}))
     page.route('**/api/auth/logout', lambda route: route.fulfill(status=204))
     page.goto(base_url)
-    page.get_by_role('button', name='Log in', exact=True).click()
+    login = page.get_by_role('banner').get_by_role('button', name='Log in', exact=True)
+    login.click()
     dialog = page.get_by_role('dialog')
     expect(dialog.get_by_role('heading')).to_have_text('Log in to Krikbuzz Live')
     fill_account_form(dialog, user['email'], 'Example only')
@@ -36,6 +37,7 @@ def test_account_preview(browser, base_url):
     expect(dialog.get_by_role('alert')).to_have_text('Email or password is incorrect.')
     page.keyboard.press('Escape')
     expect(dialog).to_have_count(0)
+    expect(login).to_be_focused()
 
     sign_up.click()
     expect(dialog.get_by_role('heading')).to_have_text('Create your fan account')
