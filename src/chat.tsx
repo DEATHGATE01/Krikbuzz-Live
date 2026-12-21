@@ -78,23 +78,23 @@ export function FanChat({ matchId, viewerId, connected, liveMessages, onLogin }:
   }
 
   return (
-    <section className="panel chat-panel" id="match-chat" tabIndex={-1} aria-labelledby="chat-title">
-      <div className="panel-heading">
+    <section className="activity-section chat-panel" id="match-chat" tabIndex={-1} aria-labelledby="chat-title">
+      <div className="activity-heading">
         <h2 id="chat-title">Fan chat</h2>
-        <span>{connected ? 'Live' : 'Connecting…'}</span>
+        <span className={`chat-status${connected ? ' connected' : ''}`}>{connected ? 'Live' : 'Connecting…'}</span>
       </div>
       {loadError && <p className="chat-notice" role="alert">Chat history could not be loaded. <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></p>}
       <div className="chat-log" role="log" aria-label="Chat messages" tabIndex={0} ref={log}>
         {messages.length === 0 && !loadError && <p>{loaded ? 'No messages yet.' : 'Loading chat…'}</p>}
         {messages.map(({ id, author, text: body, createdAt }) => (
           <article className="chat-message" key={id}>
-            <div><strong>{author.name}</strong><span>@{author.username}</span><time dateTime={createdAt}>{displayTime.format(new Date(createdAt))}</time></div>
+            <div className="chat-byline"><strong>{author.name}</strong><span>@{author.username}</span><time dateTime={createdAt}>{displayTime.format(new Date(createdAt))}</time></div>
             <p>{body}</p>
           </article>
         ))}
       </div>
       {viewerId === undefined ? (
-        <div className="chat-composer"><button className="primary" type="button" onClick={(event) => onLogin(event.currentTarget)}>Log in to chat</button></div>
+        <div className="chat-composer"><button type="button" onClick={(event) => onLogin(event.currentTarget)}>Log in to chat</button></div>
       ) : (
         <form className="chat-composer" onSubmit={(event) => void send(event)}>
           <label htmlFor="chat-message">Message</label>

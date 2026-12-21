@@ -15,7 +15,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 button { font: inherit; }
-:where(button, a, textarea, .deliveries, .chat-log, .panel):focus-visible { outline: 3px solid #39782c; outline-offset: 3px; }
+:where(button, a, textarea, .deliveries, .chat-log, .ranking, .activity-section, .panel):focus-visible { outline: 3px solid #39782c; outline-offset: 3px; }
 .account-controls > button:focus-visible, .preview-label:focus-visible { outline-color: var(--lime); }
 h1, h2, h3, p, dl, dd { margin: 0; }
 
@@ -79,45 +79,59 @@ h1 { font: 700 clamp(2.05rem, 5vw, 3.8rem)/.98 var(--display-font); }
 .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, 32%); gap: 16px; margin-top: 13px; align-items: start; }
 .columns.single-column { grid-template-columns: minmax(0, 1fr); }
 .empty-feed { color: var(--muted); padding: 16px 19px; }
-.match-sidebar { display: grid; gap: 12px; }
-.prediction-panel { min-width: 0; padding: 16px 18px; }
-.prediction-panel p { margin-top: 8px; color: var(--muted); font-size: .85rem; }
-.prediction-panel button { margin-top: 12px; }
+.match-sidebar { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.activity-section { min-width: 0; padding: 16px 17px; scroll-margin-top: 56px; }
+.activity-section + .activity-section { border-top: 1px solid var(--line); }
+.activity-section h2 { font: 700 1.65rem/1 var(--display-font); }
+.activity-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.prediction-over { padding: 4px 9px; color: #e6f0e6; background: #263e32; border-radius: 4px; font-size: .84rem; font-weight: 700; white-space: nowrap; }
+.prediction-panel p, .leaderboard-panel p { margin-top: 7px; color: var(--muted); font-size: .92rem; }
+.prediction-panel button { margin-top: 9px; }
 .prediction-panel fieldset { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
-.prediction-panel legend { padding: 0; color: var(--muted); font-size: .8rem; }
+.prediction-panel legend { padding: 0; color: var(--muted); font-size: .9rem; }
 .bucket-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
-.bucket-options label { display: flex; min-height: 42px; align-items: center; justify-content: center; gap: 3px; border: 1px solid #cad4c8; border-radius: 7px; font-size: .8rem; cursor: pointer; }
-.bucket-options label:has(input:checked) { background: #e9f3d1; border-color: #44823b; }
+.bucket-options label { display: flex; min-height: 44px; align-items: center; justify-content: center; gap: 5px; border: 1px solid #cad4c8; border-radius: 6px; font: 700 1.23rem/1 var(--display-font); cursor: pointer; }
+.bucket-options label:has(input:checked) { background: #e7f1d9; border-color: #44823b; }
+.bucket-options label:has(input:focus-visible) { outline: 3px solid #39782c; outline-offset: 2px; }
 .bucket-options input { margin: 0; accent-color: #39782c; }
 .prediction-panel .prediction-saved { color: #315537; font-weight: 650; }
 .prediction-panel .auth-error { color: #872f21; }
-.ranking { margin: 9px 0 0; padding-inline-start: 22px; }
-.ranking li { padding: 6px 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
-.ranking strong { margin-left: 8px; color: #17241e; }
-.ranking-username { margin-left: 5px; font-size: .75rem; }
-.chat-panel { min-width: 0; }
-.chat-log { min-height: 76px; max-height: 220px; overflow: auto; padding: 4px 16px; }
-.chat-log > p, .chat-notice { padding: 8px 0; color: var(--muted); font-size: .82rem; }
-.chat-notice { padding-inline: 16px; }
-.chat-message { padding-block: 9px; }
+.leaderboard-panel { padding-block: 12px; }
+.leaderboard-panel h2 { font: 700 1.05rem/1.2 'Source Sans 3', system-ui, sans-serif; }
+.ranking { max-height: 9rem; overflow: auto; margin: 6px 0 0; padding: 0 3px 0 20px; }
+.ranking li { padding: 5px 0; color: var(--muted); font-size: .91rem; overflow-wrap: anywhere; }
+.ranking li + li { border-top: 1px solid var(--line); }
+.ranking-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ranking-row > span { min-width: 0; }
+.ranking strong { color: #17241e; white-space: nowrap; }
+.ranking-username { font-size: .8rem; }
+.chat-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .86rem; font-weight: 600; }
+.chat-status.connected::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #428144; }
+.chat-log { max-height: 210px; overflow: auto; margin-top: 9px; }
+.chat-log > p, .chat-notice { padding-block: 7px; color: var(--muted); font-size: .9rem; }
+.chat-message { padding: 9px 1px; }
 .chat-message + .chat-message { border-top: 1px solid var(--line); }
-.chat-message div { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; overflow-wrap: anywhere; }
-.chat-message strong { font-size: .82rem; }
-.chat-message span, .chat-message time { color: var(--muted); font-size: .72rem; }
+.chat-byline { display: flex; gap: 2px 6px; align-items: baseline; flex-wrap: wrap; overflow-wrap: anywhere; }
+.chat-message strong { font-size: .92rem; }
+.chat-message span, .chat-message time { color: var(--muted); font-size: .78rem; }
 .chat-message time { margin-left: auto; }
-.chat-message p { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .86rem; }
-.chat-composer { padding: 12px 16px; border-top: 1px solid var(--line); }
-.chat-composer label, .ask-panel label { display: block; font-size: .83rem; font-weight: 650; }
-.chat-composer textarea, .ask-panel textarea { width: 100%; margin-top: 5px; padding: 8px; border: 1px solid #abb9ae; border-radius: 7px; font: inherit; resize: vertical; }
+.chat-message p { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .95rem; }
+.chat-composer { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.chat-composer label, .ask-panel label { display: block; font-size: .9rem; font-weight: 650; }
+.chat-composer textarea { width: 100%; margin-top: 5px; padding: 8px; border: 1px solid #abb9ae; border-radius: 7px; font: inherit; resize: vertical; }
 .chat-compose-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
 .chat-compose-footer span { color: var(--muted); font-size: .78rem; }
 .chat-error { margin-top: 6px; color: #872f21; font-size: .82rem; }
-.ask-panel { min-width: 0; padding: 16px 18px; }
-.ask-panel h2 + p { color: var(--muted); font-size: .85rem; margin-top: 5px; }
-.ask-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.ask-suggestions button { min-height: 36px; border-radius: 20px; }
-.ask-panel form { margin-top: 10px; }
-.match-answer { margin-top: 12px; background: #eef3e4; border-radius: 7px; padding: 9px; font-size: .86rem; line-height: 1.5; overflow-wrap: anywhere; }
+.ask-panel { background: #edf2e6; }
+.ask-panel h2 + p { color: var(--muted); font-size: .92rem; margin-top: 5px; }
+.ask-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ask-suggestions button { min-height: 39px; border-radius: 6px; font-size: .86rem; }
+.ask-panel form { margin-top: 8px; }
+.question-composer { margin-top: 4px; padding: 4px 8px 7px; border: 1px solid #b8c7af; border-radius: 8px; background: var(--surface); }
+.question-composer textarea { display: block; width: 100%; padding: 4px; border: 0; background: transparent; color: inherit; font: inherit; resize: vertical; }
+.question-composer .chat-compose-footer { margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--line); }
+.question-composer button { min-height: 36px; }
+.match-answer { margin-top: 10px; border-left: 3px solid #60863b; padding: 5px 0 5px 10px; font-size: .94rem; line-height: 1.45; overflow-wrap: anywhere; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; scroll-margin-top: 56px; }
 .panel h2 { font-size: 1.14rem; line-height: 1.15; }
 .panel-heading { padding: 12px 17px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); }

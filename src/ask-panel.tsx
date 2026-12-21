@@ -38,7 +38,7 @@ export function AskMatch({ matchId }: { matchId: string }) {
   }
 
   return (
-    <section className="panel ask-panel" id="match-ask" tabIndex={-1} aria-labelledby="ask-title">
+    <section className="activity-section ask-panel" id="match-ask" tabIndex={-1} aria-labelledby="ask-title">
       <h2 id="ask-title">Ask the match</h2>
       <p>Ask about the current innings.</p>
       <div className="ask-suggestions" role="group" aria-label="Suggested match questions">
@@ -49,10 +49,12 @@ export function AskMatch({ matchId }: { matchId: string }) {
       </div>
       <form onSubmit={(event) => void ask(event)}>
         <label htmlFor="match-question">Your question</label>
-        <textarea ref={questionField} id="match-question" rows={2} value={question} onChange={(event) => setQuestion(event.target.value)} disabled={pending} aria-describedby="match-question-length" />
-        <div className="chat-compose-footer">
-          <span id="match-question-length">{length}/{maxMatchQuestionLength}</span>
-          <button className="primary" type="submit" disabled={!text || length > maxMatchQuestionLength || pending}>{pending ? 'Checking match data…' : 'Ask'}</button>
+        <div className="question-composer">
+          <textarea ref={questionField} id="match-question" rows={2} value={question} onChange={(event) => setQuestion(event.target.value)} disabled={pending} aria-describedby="match-question-length" />
+          <div className="chat-compose-footer">
+            <span id="match-question-length">{length}/{maxMatchQuestionLength}</span>
+            <button className="primary" type="submit" disabled={!text || length > maxMatchQuestionLength || pending}>{pending ? 'Checking match data…' : 'Ask'}</button>
+          </div>
         </div>
       </form>
       {error && <p className="chat-error" role="alert">{error}</p>}

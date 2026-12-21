@@ -178,8 +178,8 @@ function LiveMatch() {
   }>
     <aside className="match-sidebar" aria-label="Match activity">
       <Predictions matchId={match?.id ?? 'demo'} revision={predictionRevision} viewerId={viewer?.id} onLogin={(trigger) => openAuth('login', trigger)} />
-      <FanChat matchId={match?.id ?? 'demo'} viewerId={viewer?.id} connected={connected} liveMessages={liveMessages} onLogin={(trigger) => openAuth('login', trigger)} />
       <AskMatch matchId={match?.id ?? 'demo'} />
+      <FanChat matchId={match?.id ?? 'demo'} viewerId={viewer?.id} connected={connected} liveMessages={liveMessages} onLogin={(trigger) => openAuth('login', trigger)} />
     </aside>
   </MatchCentre>
 }
@@ -245,8 +245,8 @@ function MatchCentre({ match, balls, connected, status, activity, header, childr
         {activity && <nav className="match-nav" aria-label="Match sections">
           <a href="#match-feed">Ball by ball</a>
           <a href="#match-predictions">Predict</a>
-          <a href="#match-chat">Chat</a>
           <a href="#match-ask">Ask</a>
+          <a href="#match-chat">Chat</a>
         </nav>}
 
         <div className={`columns ${children ? '' : 'single-column'}`}>
