@@ -78,9 +78,9 @@ Select **Play** to bat for Mumbai or Bengaluru. Each side scores across six deli
 
 ## Spoiler-free replay
 
-Select **Spoiler-free replay** on the live scoreboard or open `/?replay=1`. The replay starts at the first delivery of the current demo match and ends at the last ball recorded when the replay opened. Use **Next delivery** or **Play replay** to reveal deliveries in order. Scores are hidden by default, with an option to show the score at the current playback position.
+Select **Spoiler-free replay** on the live scoreboard or open `/?replay=1` to start from the first delivery of the current demo match. If the live connection drops, catch-up starts from the last delivery shown in that tab. **Next delivery** and **Play replay** reveal deliveries in order and update the replay score through the last delivery watched.
 
-The replay view omits the live image, scoreboard, chat, predictions, AI, and crowd prompts. It does not connect to the live WebSocket. The mode and last watched ball are saved in this browser, and **Show live match** returns to the live feed. This build has no browser push delivery.
+The replay view pauses live updates. **Reveal live score** displays the current score separately and keeps the replay at its current delivery. **Go live** returns to the live feed. Manual replay progress is saved in the browser, and an interrupted live session can resume catch-up after reloading the same tab.
 
 ## AI ball commentary
 

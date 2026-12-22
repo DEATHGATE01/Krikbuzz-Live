@@ -134,7 +134,17 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
     let retry: number | undefined
     let cursor = 0
     let wasLive = false
+    let catchingUp = false
     let selectedMatch: Match
+
+    function catchUpIfWatched() {
+      if (requests.signal.aborted || !wasLive || !watchedBalls.current.length) return false
+      if (!catchingUp) {
+        catchingUp = true
+        onCatchUp(watchedBalls.current)
+      }
+      return true
+    }
 
     function subscribe() {
       const url = new URL('/ws', window.location.href)
@@ -149,7 +159,7 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
         setStatus('Live')
       }
       connection.onmessage = (event) => {
-        if (requests.signal.aborted) return
+        if (requests.signal.aborted || catchingUp) return
         const update = JSON.parse(event.data) as Ball | ChatEvent | CommentaryEvent
         if (update.type === 'chat') {
           setLiveMessages((messages) => mergeChatMessages(messages, [update.message]))
@@ -172,10 +182,7 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
       }
       connection.onclose = () => {
         if (requests.signal.aborted) return
-        if (wasLive && watchedBalls.current.length) {
-          onCatchUp(watchedBalls.current)
-          return
-        }
+        if (catchUpIfWatched()) return
         setConnected(false)
         setStatus('Reconnecting…')
         retry = window.setTimeout(subscribe, 1000)
@@ -206,9 +213,11 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
       }
     }
 
+    window.addEventListener('offline', catchUpIfWatched)
     void loadMatch()
     return () => {
       requests.abort()
+      window.removeEventListener('offline', catchUpIfWatched)
       window.clearTimeout(retry)
       socket?.close()
     }
