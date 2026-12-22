@@ -21,7 +21,7 @@ def test_account_preview(browser, base_url):
 
     def submit_fixture(route):
         requests.append(json.loads(route.request.post_data))
-        route.fulfill(status=201, json={'token': 'test-fixture', 'user': user})
+        route.fulfill(status=201, json={'user': user})
 
     page.route('**/api/auth/signup', submit_fixture)
     page.route('**/api/auth/login', lambda route: route.fulfill(status=401, json={'error': 'Email or password is incorrect.'}))
@@ -71,6 +71,39 @@ def test_account_preview(browser, base_url):
     page.close()
 
 
+def test_admin_prompt(browser, base_url):
+    page = browser.new_page(viewport={'width': 360, 'height': 800})
+    user = {'id': 2, 'username': 'match_admin', 'email': 'admin@example.test', 'role': 'admin'}
+    page.route('**/api/auth/me', lambda route: route.fulfill(status=401, json={'error': 'Log in first.'}))
+
+    def login(route):
+        code = json.loads(route.request.post_data).get('code')
+        if code is None:
+            route.fulfill(status=202, json={'mfaRequired': True})
+        elif code == '123456':
+            route.fulfill(status=200, json={'user': user})
+        else:
+            route.fulfill(status=401, json={'error': 'Authenticator code is incorrect or expired.'})
+
+    page.route('**/api/auth/login', login)
+    page.goto(base_url)
+    page.get_by_role('banner').get_by_role('button', name='Log in', exact=True).click()
+    dialog = page.get_by_role('dialog')
+    fill_account_form(dialog, user['email'], 'Fixture-only password')
+    dialog.get_by_role('button', name='Log in', exact=True).click()
+    expect(dialog.get_by_role('heading')).to_have_text('Verify admin sign-in')
+    field = dialog.get_by_label('Authenticator code')
+    expect(field).to_be_focused()
+    field.fill('654321')
+    dialog.get_by_role('button', name='Verify and log in').click()
+    expect(dialog.get_by_role('alert')).to_have_text('Authenticator code is incorrect or expired.')
+    field.fill('123456')
+    dialog.get_by_role('button', name='Verify and log in').click()
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_text('@match_admin', exact=True)).to_be_visible()
+    page.close()
+
+
 def test_live_account(browser, base_url):
     page = browser.new_page()
     page.goto(base_url)
@@ -103,6 +136,7 @@ if __name__ == '__main__':
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         test_account_preview(browser, url)
+        test_admin_prompt(browser, url)
         if os.environ.get('KRIKBUZZ_TEST_LIVE') == '1':
             test_live_account(browser, url)
         browser.close()

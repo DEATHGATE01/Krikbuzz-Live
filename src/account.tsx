@@ -88,6 +88,7 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [passwordVisible, setPasswordVisible] = useState(false)
+  const [mfaRequired, setMfaRequired] = useState(false)
   const signup = mode === 'signup'
 
   useEffect(() => {
@@ -123,7 +124,10 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
       })
       const data = await response.json()
       if (request.signal.aborted) return
-      if (response.ok) onSuccess(data.user)
+      if (response.status === 202 && data.mfaRequired === true) {
+        setPasswordVisible(false)
+        setMfaRequired(true)
+      } else if (response.ok && data.user) onSuccess(data.user)
       else setError(data.error ?? 'Could not complete the request. Try again.')
     } catch {
       if (!request.signal.aborted) setError('The account service is unavailable. Try again.')
@@ -138,7 +142,7 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
       event.preventDefault()
       dismiss()
     }}>
-      <h2 id="auth-title">{signup ? 'Create your fan account' : 'Log in to Krikbuzz Live'}</h2>
+      <h2 id="auth-title">{signup ? 'Create your fan account' : mfaRequired ? 'Verify admin sign-in' : 'Log in to Krikbuzz Live'}</h2>
       <form key={mode} onSubmit={(event) => void submit(event)} aria-busy={busy}>
         {signup && <label>Username<input name="username" autoComplete="off" autoFocus autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={30} pattern="[A-Za-z0-9][A-Za-z0-9_]{2,29}" aria-describedby="username-hint" /></label>}
         {signup && <p id="username-hint">Use 3–30 letters, numbers, or underscores. Start with a letter or number.</p>}
@@ -147,13 +151,19 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
           <label>Password<input id="account-password" name="password" type={passwordVisible ? 'text' : 'password'} autoComplete={signup ? 'new-password' : 'current-password'} required aria-describedby={signup ? 'password-hint' : undefined} /></label>
           <button className="password-visibility" type="button" aria-controls="account-password" onClick={() => setPasswordVisible((visible) => !visible)}>{passwordVisible ? 'Hide password' : 'Show password'}</button>
         </div>
+        {mfaRequired && !signup && (
+          <label>Authenticator code
+            <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus />
+          </label>
+        )}
         {signup && <p id="password-hint">Use {minimumPasswordLength}–{maximumPasswordLength} characters. Spaces are allowed. A unique passphrase or a password manager works well.</p>}
         {error && <p className="auth-error" role="alert">{error}</p>}
-        <button className="primary" type="submit" disabled={busy}>{busy ? (signup ? 'Creating account…' : 'Logging in…') : (signup ? 'Create account' : 'Log in')}</button>
+        <button className="primary" type="submit" disabled={busy}>{busy ? (signup ? 'Creating account…' : 'Logging in…') : (signup ? 'Create account' : mfaRequired ? 'Verify and log in' : 'Log in')}</button>
       </form>
       <button className="auth-switch" type="button" disabled={busy} onClick={() => {
         setError('')
         setPasswordVisible(false)
+        setMfaRequired(false)
         onModeChange(signup ? 'login' : 'signup')
       }}>{signup ? 'Already have an account? Log in' : 'New here? Sign up'}</button>
       <button className="auth-close" type="button" aria-label="Close account form" onClick={dismiss}>×</button>
