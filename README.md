@@ -24,6 +24,12 @@ npm.cmd start
 
 Open `http://127.0.0.1:3001`. For frontend development, run `npm.cmd run dev:server` and `npm.cmd run dev` in separate terminals and open the Vite URL. Add `?preview=1` to use the deterministic frontend preview without PostgreSQL. Its playback and connection controls affect only that tab.
 
+## Browser security headers
+
+The server sends a Content Security Policy for same-origin assets and API calls, with an explicit source for the current host's live WebSocket. It blocks framing and sends `X-Content-Type-Options: nosniff`. Keep production assets local so they load under the policy.
+
+When terminating TLS at a reverse proxy, bind Node to `HOST=127.0.0.1`, set `TRUST_LOOPBACK_PROXY=1`, and have the proxy overwrite `X-Forwarded-Proto` with the connection's actual scheme. The server sends HSTS for HTTPS requests. Use a DNS hostname for browser HSTS enforcement. [MDN HSTS reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security)
+
 ## Verify the first feature
 
 With the app running on port 3001, exercise the public API, persisted delivery history, and WebSocket replay with 50 local clients. The test measures fan-out from the time the simulator publishes each committed event.

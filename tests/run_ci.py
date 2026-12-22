@@ -14,6 +14,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 REGRESSION = (
+    (sys.executable, 'tests/test_security_headers.py'),
     ('node', '--import', 'tsx', 'tests/test_password_policy.mjs'),
     ('node', '--import', 'tsx', 'tests/test_batting.mjs'),
     ('node', 'tests/test_commentary_api.mjs'),
@@ -68,7 +69,7 @@ def main():
     fixture_command = ('node', '--import', 'tsx', 'tests/database_fixture.mjs')
     fixture = json.loads(subprocess.check_output((*fixture_command, 'setup'), cwd=ROOT, text=True, timeout=30))
     # Keep fixture-owner credentials out of the application process.
-    server_env = {**env, 'DATABASE_URL': fixture['url']}
+    server_env = {**env, 'DATABASE_URL': fixture['url'], 'TRUST_LOOPBACK_PROXY': '1'}
     server_env.pop('DATABASE_MIGRATION_URL')
     server_env.pop('PGPASSWORD', None)
     server = None

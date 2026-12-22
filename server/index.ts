@@ -15,10 +15,12 @@ import { initializeCrowd } from './crowd'
 import { predictionRoutes, settleOver } from './predictions'
 import { verifyRuntimeDatabase } from './database'
 import { replayRoutes } from './replay'
+import { securityHeaders } from './security-headers'
 import { watchRoomRoutes } from './watch-rooms'
 
 const matchId = 'demo'
 const port = Number(process.env.PORT ?? 3001)
+const host = process.env.HOST ?? '0.0.0.0'
 const connectionString = process.env.DATABASE_URL
 const commentaryEnabled = process.env.AI_COMMENTARY_ENABLED === '1' && Boolean(process.env.OPENROUTER_API_KEY)
 if (!connectionString) throw new Error('Set DATABASE_URL to a PostgreSQL database.')
@@ -26,6 +28,10 @@ if (!connectionString) throw new Error('Set DATABASE_URL to a PostgreSQL databas
 const pool = new pg.Pool({ connectionString })
 await verifyRuntimeDatabase(pool)
 const app = express()
+// The staging reverse proxy overwrites forwarding headers and reaches Node over loopback only.
+if (host === '127.0.0.1' && process.env.TRUST_LOOPBACK_PROXY === '1') app.set('trust proxy', 'loopback')
+app.disable('x-powered-by')
+app.use(securityHeaders)
 const server = createServer(app)
 const hub = new WebSocketServer({ noServer: true })
 const subscribers = new Set<(ball: Ball) => void>()
@@ -292,7 +298,7 @@ async function simulate() {
   }
 }
 
-server.listen(port, process.env.HOST ?? '0.0.0.0', () => {
+server.listen(port, host, () => {
   console.log(`Krikbuzz Live is listening on port ${port}.`)
   setTimeout(() => void simulate(), 2000)
   if (commentaryEnabled) startCommentaryWorker(pool, matchId, (event) => {
