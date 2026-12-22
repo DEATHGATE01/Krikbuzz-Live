@@ -80,7 +80,7 @@ New deliveries persist the striker, batter runs, and extras alongside team total
 
 The cheer meter aggregates reactions from the last six deliveries. Each signed-in fan can react once per delivery. The simulator pauses automatically for scheduled demo breaks and opens a poll or trivia question. Guests can see the results. Signed-in fans can answer once per break.
 
-Select **Play** to bat for Mumbai or Bengaluru. Each side scores across six deliveries. Completed overs add to both team totals in the current browser. The batting game is available without an account.
+Select **Play** to bat for Mumbai or Bengaluru. Bat up to six deliveries. A swing outside the scoring window or a missed ball ends the round immediately. Both teams keep the runs they earned, and their totals carry over in the current browser. The batting game is available without an account.
 
 ## Spoiler-free replay
 

@@ -3,11 +3,18 @@ import { useEffect, useRef, useState } from 'react'
 const sides = ['Mumbai', 'Bengaluru'] as const
 type Side = typeof sides[number]
 type Scores = Record<Side, number>
+type Dismissal = 'early' | 'late' | 'missed'
+type DeliveryResult = { runs: 2 | 4 | 6; dismissal?: never } | { runs: 0; dismissal: Dismissal }
 const emptyScores: Scores = { Mumbai: 0, Bengaluru: 0 }
 const deliveriesPerRound = 6
 const contactTime = 1050
 const duration = 1750
 const storageKey = 'krikbuzz-batting-totals'
+const dismissalMessages: Record<Dismissal, string> = {
+  early: 'Out! Too early.',
+  late: 'Out! Too late.',
+  missed: 'Out! Missed the ball.',
+}
 
 function savedScores(): Scores {
   try {
@@ -20,12 +27,14 @@ function savedScores(): Scores {
   } catch { return emptyScores }
 }
 
-function shotRuns(elapsed: number) {
-  const error = Math.abs(elapsed - contactTime)
-  if (error <= 155) return 6
-  if (error <= 290) return 4
-  if (error <= 450) return 2
-  return 0
+function shotResult(elapsed: number): DeliveryResult {
+  if (elapsed >= duration) return { runs: 0, dismissal: 'missed' }
+  const timing = elapsed - contactTime
+  const error = Math.abs(timing)
+  if (error <= 155) return { runs: 6 }
+  if (error <= 290) return { runs: 4 }
+  if (error <= 450) return { runs: 2 }
+  return { runs: 0, dismissal: timing < 0 ? 'early' : 'late' }
 }
 
 export function BattingGame({ visible }: { visible: boolean }) {
@@ -35,7 +44,7 @@ export function BattingGame({ visible }: { visible: boolean }) {
   const [balls, setBalls] = useState(0)
   const [phase, setPhase] = useState<'select' | 'ready' | 'bowling' | 'swing' | 'passed' | 'complete'>('select')
   const [last, setLast] = useState('')
-  const [shot, setShot] = useState<{ runs: number; swung: boolean }>()
+  const [shot, setShot] = useState<DeliveryResult>()
   const launchTime = useRef<number | null>(null)
   const timers = useRef<number[]>([])
   const field = useRef<HTMLButtonElement>(null)
@@ -76,16 +85,17 @@ export function BattingGame({ visible }: { visible: boolean }) {
     setPhase('ready')
   }
 
-  function finishDelivery(runs: number, swung = false) {
+  function finishDelivery(delivery: DeliveryResult) {
     if (launchTime.current === null) return
     clearTimers()
+    const { runs, dismissal } = delivery
     const opponentRuns = [0, 1, 1, 2, 4, 6][Math.floor(Math.random() * 6)]
     const next: Scores = { ...round, [side]: round[side] + runs, [opponent]: round[opponent] + opponentRuns }
     setRound(next)
     setBalls(balls + 1)
     setLast(`You scored ${runs}. ${opponent} scored ${opponentRuns}.`)
-    setShot({ runs, swung })
-    if (balls + 1 === deliveriesPerRound) {
+    setShot(delivery)
+    if (dismissal || balls + 1 === deliveriesPerRound) {
       setTotals((previous) => ({ Mumbai: previous.Mumbai + next.Mumbai, Bengaluru: previous.Bengaluru + next.Bengaluru }))
       setPhase('complete')
     } else setPhase('ready')
@@ -94,36 +104,39 @@ export function BattingGame({ visible }: { visible: boolean }) {
   function play() {
     const started = launchTime.current
     if (started !== null) {
-      finishDelivery(shotRuns(performance.now() - started), true)
+      finishDelivery(shotResult(performance.now() - started))
       return
     }
+    if (phase !== 'ready') return
     launchTime.current = performance.now()
     setShot(undefined)
     setPhase('bowling')
     timers.current = [
       window.setTimeout(() => setPhase('swing'), contactTime - 150),
       window.setTimeout(() => setPhase('passed'), contactTime + 155),
-      window.setTimeout(() => finishDelivery(0), duration),
+      window.setTimeout(() => finishDelivery({ runs: 0, dismissal: 'missed' }), duration),
     ]
   }
 
+  const dismissal = shot?.dismissal
   const result = round[side] === round[opponent] ? 'Over tied.' : round[side] > round[opponent] ? `${side} wins the over.` : `${opponent} wins the over.`
-  const status = phase === 'complete' ? result : phase === 'swing' ? 'Swing now!'
+  const finalMessage = dismissal ? dismissalMessages[dismissal] : result
+  const status = phase === 'complete' ? finalMessage : phase === 'swing' ? 'Swing now!'
     : phase === 'bowling' ? 'Ball approaching…' : phase === 'passed' ? 'Ball past the crease…' : last
 
   return <section className="activity-section batting-game" id="match-play" tabIndex={-1} aria-labelledby="batting-title">
     <div className="activity-heading"><h2 id="batting-title">Batting challenge</h2><span className="prediction-over">{balls}/{deliveriesPerRound} balls</span></div>
-    <p>Time your shot as the ball reaches the crease. Both team totals carry over on this device.</p>
-    <div className="game-stage" data-phase={phase}>
+    <p>Bat up to six balls. Swing too early, too late, or miss and you’re out. Earned runs count toward both team totals.</p>
+    <div className="game-stage" data-phase={phase} data-out={phase === 'complete' && dismissal ? true : undefined}>
       <div className="game-art" aria-hidden="true">
         <span className="game-far-wicket" />
         <span className="game-crease" />
         <span className="game-stumps" />
-        <span key={`bat-${balls}`} className={`game-bat${shot?.swung ? ' game-bat-hit' : ''}`} />
+        <span key={`bat-${balls}`} className={`game-bat${shot && shot.dismissal !== 'missed' ? ' game-bat-hit' : ''}`} />
         {inFlight && <span className="game-delivery" />}
         {shot?.runs ? <span key={`shot-${balls}`} className="game-shot" /> : null}
       </div>
-      <div className="game-message" role="status">
+      <div className="game-message" id="batting-feedback" role="status">
         {status && <span>{status}</span>}
       </div>
       {phase === 'select' ? <div className="game-menu">
@@ -133,7 +146,7 @@ export function BattingGame({ visible }: { visible: boolean }) {
         </fieldset>
         <button className="primary" type="button" onClick={start}>Start batting</button>
       </div> : phase === 'complete' ? <div className="game-menu">
-        <button ref={nextRound} className="primary" type="button" onClick={() => setPhase('select')}>Play another over</button>
+        <button ref={nextRound} className="primary" type="button" aria-describedby={dismissal ? 'batting-feedback' : undefined} onClick={() => setPhase('select')}>{dismissal ? 'Play again' : 'Play another over'}</button>
       </div> : <button ref={field} className="game-field" type="button" aria-label={inFlight ? 'Swing' : 'Face next ball'} onClick={play}>
         <span>{inFlight ? 'Tap to swing' : 'Face next ball'}</span>
       </button>}

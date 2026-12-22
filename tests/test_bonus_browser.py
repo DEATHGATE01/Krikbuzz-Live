@@ -62,9 +62,49 @@ def test_bonus(browser, base_url):
     page.close()
 
 
+def test_batting_dismissals(browser, base_url):
+    cases = ((400, 'Out! Too early.'), (1560, 'Out! Too late.'), (1800, 'Out! Missed the ball.'))
+    for elapsed, outcome in cases:
+        page = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True, reduced_motion='reduce')
+        page.add_init_script('Math.random = () => 0.7')
+        page.goto(f'{base_url}/#match-play', wait_until='domcontentloaded')
+        game = page.get_by_role('region', name='Batting challenge')
+        game.get_by_role('button', name='Start batting').click()
+        page.clock.install()
+        page.clock.pause_at(page.evaluate('Date.now() + 1000'))
+        game.get_by_role('button', name='Face next ball').tap()
+        page.clock.run_for(1050)
+        game.get_by_role('button', name='Swing', exact=True).tap()
+        expect(game.get_by_role('status')).to_have_text('You scored 6. Bengaluru scored 4.')
+
+        game.get_by_role('button', name='Face next ball').press('Space')
+        expect(game.get_by_role('button', name='Swing', exact=True)).to_be_visible()
+        page.clock.run_for(elapsed)
+        if elapsed < 1750:
+            game.get_by_role('button', name='Swing', exact=True).press('Space')
+        expect(game.get_by_role('status')).to_have_text(outcome)
+        expect(game.get_by_text('2/6 balls', exact=True)).to_be_visible()
+        expect(game.get_by_role('button', name='Face next ball')).to_have_count(0)
+        expect(game.get_by_role('button', name='Swing', exact=True)).to_have_count(0)
+        expect(game.get_by_role('button', name='Play again')).to_be_focused()
+        expect(game.get_by_text('Total 6', exact=True)).to_be_visible()
+        expect(game.get_by_text('Total 8', exact=True)).to_be_visible()
+        page.clock.run_for(2500)
+        expect(game.get_by_text('Total 6', exact=True)).to_be_visible()
+        expect(game.get_by_text('Total 8', exact=True)).to_be_visible()
+
+        game.get_by_role('button', name='Play again').click()
+        game.get_by_role('button', name='Start batting').click()
+        expect(game.get_by_text('0/6 balls', exact=True)).to_be_visible()
+        expect(game.get_by_role('button', name='Face next ball')).to_be_focused()
+        page.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        test_bonus(browser, os.environ.get('KRIKBUZZ_TEST_URL', 'http://127.0.0.1:3001'))
+        url = os.environ.get('KRIKBUZZ_TEST_URL', 'http://127.0.0.1:3001')
+        test_bonus(browser, url)
+        test_batting_dismissals(browser, url)
         browser.close()
-    print('Bonus browser checks passed for reactions, break voting, and persistent batting totals.')
+    print('Bonus browser checks passed for reactions, break voting, batting dismissals, and persistent totals.')

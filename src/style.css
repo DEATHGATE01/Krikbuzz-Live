@@ -138,6 +138,7 @@ h1 span { color: #b8baf0; font-size: .64em; letter-spacing: -.04em; }
 .game-message { position: absolute; z-index: 1; inset: 14px 12px auto; text-align: center; pointer-events: none; }
 .game-message span { display: inline-block; max-width: 100%; padding: 6px 12px; border-radius: 30px; background: #170c37ed; font-size: .87rem; font-weight: 700; }
 .game-stage[data-phase='swing'] .game-message span { background: #72f6e3; color: #15132e; }
+.game-stage[data-out] .game-message span { background: #f8b5bd; color: #461025; }
 .game-field {
   position: absolute; inset: 0; z-index: 2; display: grid; align-content: end; justify-items: center;
   width: 100%; padding: 0 0 min(22%, 104px); border: 0; border-radius: inherit; color: #fff; background: transparent;
