@@ -89,6 +89,7 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
   const [error, setError] = useState('')
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [mfaRequired, setMfaRequired] = useState(false)
+  const [pendingEmail, setPendingEmail] = useState('')
   const signup = mode === 'signup'
 
   useEffect(() => {
@@ -106,7 +107,7 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
     event.preventDefault()
     if (pending.current) return
     const fields = new FormData(event.currentTarget)
-    const lengthError = signup ? passwordLengthError(String(fields.get('password') ?? '')) : null
+    const lengthError = signup && !pendingEmail ? passwordLengthError(String(fields.get('password') ?? '')) : null
     if (lengthError) {
       setError(lengthError)
       return
@@ -116,7 +117,7 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
     setError('')
     setBusy(true)
     try {
-      const response = await fetch(`/api/auth/${mode}`, {
+      const response = await fetch(`/api/auth/${pendingEmail ? 'signup/verify' : mode}`, {
         method: 'POST',
         headers: { ...requestHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.fromEntries(fields)),
@@ -124,7 +125,10 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
       })
       const data = await response.json()
       if (request.signal.aborted) return
-      if (response.status === 202 && data.mfaRequired === true) {
+      if (signup && !pendingEmail && response.status === 202 && data.verificationRequired === true) {
+        setPasswordVisible(false)
+        setPendingEmail(String(fields.get('email')).trim())
+      } else if (response.status === 202 && data.mfaRequired === true) {
         setPasswordVisible(false)
         setMfaRequired(true)
       } else if (response.ok && data.user) onSuccess(data.user)
@@ -142,8 +146,21 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
       event.preventDefault()
       dismiss()
     }}>
-      <h2 id="auth-title">{signup ? 'Create your fan account' : mfaRequired ? 'Verify admin sign-in' : 'Log in to Krikbuzz Live'}</h2>
-      <form key={mode} onSubmit={(event) => void submit(event)} aria-busy={busy}>
+      <h2 id="auth-title">{pendingEmail ? 'Check your email' : signup ? 'Create your fan account' : mfaRequired ? 'Verify admin sign-in' : 'Log in to Krikbuzz Live'}</h2>
+      {pendingEmail ? (
+        <form key="verify-email" onSubmit={(event) => void submit(event)} aria-busy={busy}>
+          <p>Enter the code sent to <strong>{pendingEmail}</strong>. It expires in 10 minutes.</p>
+          <label>Email code
+            <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus />
+          </label>
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          <button className="primary" type="submit" disabled={busy}>{busy ? 'Verifying…' : 'Verify email'}</button>
+          <button className="auth-switch" type="button" disabled={busy} onClick={() => {
+            setError('')
+            setPendingEmail('')
+          }}>Back to signup</button>
+        </form>
+      ) : <form key={mode} onSubmit={(event) => void submit(event)} aria-busy={busy}>
         {signup && <label>Username<input name="username" autoComplete="off" autoFocus autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={30} pattern="[A-Za-z0-9][A-Za-z0-9_]{2,29}" aria-describedby="username-hint" /></label>}
         {signup && <p id="username-hint">Use 3–30 letters, numbers, or underscores. Start with a letter or number.</p>}
         <label>Email<input name="email" type="email" autoComplete="username" autoFocus={!signup} required maxLength={254} /></label>
@@ -158,12 +175,13 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
         )}
         {signup && <p id="password-hint">Use {minimumPasswordLength}–{maximumPasswordLength} characters. Spaces are allowed. A unique passphrase or a password manager works well.</p>}
         {error && <p className="auth-error" role="alert">{error}</p>}
-        <button className="primary" type="submit" disabled={busy}>{busy ? (signup ? 'Creating account…' : 'Logging in…') : (signup ? 'Create account' : mfaRequired ? 'Verify and log in' : 'Log in')}</button>
-      </form>
+        <button className="primary" type="submit" disabled={busy}>{busy ? (signup ? 'Sending code…' : 'Logging in…') : (signup ? 'Send verification code' : mfaRequired ? 'Verify and log in' : 'Log in')}</button>
+      </form>}
       <button className="auth-switch" type="button" disabled={busy} onClick={() => {
         setError('')
         setPasswordVisible(false)
         setMfaRequired(false)
+        setPendingEmail('')
         onModeChange(signup ? 'login' : 'signup')
       }}>{signup ? 'Already have an account? Log in' : 'New here? Sign up'}</button>
       <button className="auth-close" type="button" aria-label="Close account form" onClick={dismiss}>×</button>

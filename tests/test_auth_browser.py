@@ -21,9 +21,17 @@ def test_account_preview(browser, base_url):
 
     def submit_fixture(route):
         requests.append(json.loads(route.request.post_data))
-        route.fulfill(status=201, json={'user': user})
+        route.fulfill(status=202, json={'verificationRequired': True})
+
+    def verify_fixture(route):
+        code = json.loads(route.request.post_data)['code']
+        if code == '123456':
+            route.fulfill(status=201, json={'user': user})
+        else:
+            route.fulfill(status=400, json={'error': 'That code is invalid or expired.'})
 
     page.route('**/api/auth/signup', submit_fixture)
+    page.route('**/api/auth/signup/verify', verify_fixture)
     page.route('**/api/auth/login', lambda route: route.fulfill(status=401, json={'error': 'Email or password is incorrect.'}))
     page.route('**/api/auth/logout', lambda route: route.fulfill(status=204))
     page.goto(base_url)
@@ -47,7 +55,7 @@ def test_account_preview(browser, base_url):
     username_field.fill('bad username')
     assert not username_field.evaluate('(input) => input.validity.valid')
     username_field.fill(user['username'])
-    dialog.get_by_role('button', name='Create account').click()
+    dialog.get_by_role('button', name='Send verification code').click()
     expect(dialog.get_by_role('alert')).to_have_text('Use at least 8 characters.')
     assert requests == []
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
@@ -63,7 +71,16 @@ def test_account_preview(browser, base_url):
     expect(field).to_have_attribute('type', 'text')
     dialog.get_by_role('button', name='Hide password').click()
     expect(field).to_have_attribute('type', 'password')
-    dialog.get_by_role('button', name='Create account').click()
+    dialog.get_by_role('button', name='Send verification code').click()
+    expect(dialog.get_by_role('heading')).to_have_text('Check your email')
+    code = dialog.get_by_label('Email code')
+    expect(code).to_be_focused()
+    expect(dialog.get_by_label('Password', exact=True)).to_have_count(0)
+    code.fill('654321')
+    dialog.get_by_role('button', name='Verify email').click()
+    expect(dialog.get_by_role('alert')).to_have_text('That code is invalid or expired.')
+    code.fill('123456')
+    dialog.get_by_role('button', name='Verify email').click()
     expect(page.get_by_text('@' + user['username'], exact=True)).to_be_visible()
     assert requests == [{'username': user['username'], 'email': user['email'], 'password': password}]
     page.get_by_role('button', name='Sign out').click()
