@@ -20,6 +20,8 @@ REGRESSION = (
     ('node', 'tests/test_ask_api.mjs'),
     (sys.executable, 'tests/test_ask_browser.py'),
     (sys.executable, 'tests/test_bonus_browser.py'),
+    ('node', 'tests/test_replay_api.mjs'),
+    (sys.executable, 'tests/test_spoiler_browser.py'),
     ('node', 'tests/test_predictions_api.mjs'),
     ('node', 'tests/test_auth_api.mjs'),
     (sys.executable, 'tests/test_predictions_browser.py'),

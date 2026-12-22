@@ -60,14 +60,34 @@ def test_spoiler_mode(browser, base_url):
     expect(resumed.get_by_role('listitem')).to_have_count(0)
     reopened.get_by_role('button', name='Show live match').click()
     expect(reopened.get_by_role('region', name='Scoreboard')).to_be_visible()
-    expect(page.get_by_role('region', name='Scoreboard')).to_be_visible()
+    expect(reopened.get_by_role('button', name='Spoiler-free replay')).to_be_focused()
+    expect(page.get_by_role('region', name='Scoreboard')).to_have_count(0)
     assert reopened.evaluate('document.documentElement.scrollWidth <= innerWidth')
     context.close()
+
+
+def test_recorded_replay(browser, base_url):
+    page = browser.new_page(viewport={'width': 320, 'height': 740})
+    page.goto(f'{base_url}/?replay=1', wait_until='domcontentloaded')
+    expect(page.get_by_role('status')).to_have_text('Ready for the first ball.')
+    feed = page.get_by_role('list', name='Watched deliveries')
+    page.get_by_role('button', name='Next delivery').click()
+    expect(feed.get_by_role('listitem')).to_have_count(1)
+    first = feed.get_by_role('listitem').get_attribute('data-seq')
+    page.reload(wait_until='domcontentloaded')
+    expect(feed.get_by_role('listitem')).to_have_count(1)
+    expect(feed.get_by_role('listitem')).to_have_attribute('data-seq', first)
+    expect(page.get_by_role('region', name='Scoreboard')).to_have_count(0)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.close()
 
 
 if __name__ == '__main__':
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        test_spoiler_mode(browser, os.environ.get('KRIKBUZZ_TEST_URL', 'http://127.0.0.1:3001'))
+        url = os.environ.get('KRIKBUZZ_TEST_URL', 'http://127.0.0.1:3001')
+        test_spoiler_mode(browser, url)
+        if os.environ.get('KRIKBUZZ_TEST_LIVE') == '1':
+            test_recorded_replay(browser, url)
         browser.close()
     print('Spoiler-free browser checks passed for limited playback, saved progress, and cross-tab mode.')

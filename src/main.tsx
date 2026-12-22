@@ -277,7 +277,7 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, onR
                 <span className="status-dot" aria-hidden="true" />
                 {status}
               </p>
-              {onReplay && <button className="spoiler-toggle" type="button" onClick={onReplay}>Spoiler-free replay</button>}
+              {onReplay && <button id="open-spoiler-replay" className="spoiler-toggle" type="button" onClick={onReplay}>Spoiler-free replay</button>}
             </div>
           </div>
           <div className="board-main">
@@ -347,10 +347,11 @@ function storedReplayMode() {
 
 function App() {
   const [replay, setReplay] = useState(() => new URLSearchParams(window.location.search).get('replay') === '1' || storedReplayMode())
+  const restoringLiveFocus = useRef(false)
 
   useEffect(() => {
     function sync(event: StorageEvent) {
-      if (event.key === replayPreference || event.key === null) setReplay(storedReplayMode())
+      if (event.key === replayPreference && event.newValue === '1') setReplay(true)
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
@@ -367,9 +368,18 @@ function App() {
       if (replay) localStorage.setItem(replayPreference, '1')
       else localStorage.removeItem(replayPreference)
     } catch { /* The current tab can still switch modes. */ }
+    if (!replay && restoringLiveFocus.current) {
+      restoringLiveFocus.current = false
+      document.getElementById('open-spoiler-replay')?.focus()
+    }
   }, [replay])
 
-  return replay ? <MatchReplay onExit={() => setReplay(false)} /> : <LiveMatch onReplay={() => setReplay(true)} />
+  function showLive() {
+    restoringLiveFocus.current = true
+    setReplay(false)
+  }
+
+  return replay ? <MatchReplay onExit={showLive} /> : <LiveMatch onReplay={() => setReplay(true)} />
 }
 
 const preview = new URLSearchParams(window.location.search).has('preview')

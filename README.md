@@ -76,6 +76,12 @@ The cheer meter aggregates reactions from the last six deliveries. Each signed-i
 
 Select **Play** to bat for Mumbai or Bengaluru. Each side scores across six deliveries. Completed overs add to both team totals in the current browser. The batting game is available without an account.
 
+## Spoiler-free replay
+
+Select **Spoiler-free replay** on the live scoreboard or open `/?replay=1`. The replay starts at the first delivery of the current demo match and ends at the last ball recorded when the replay opened. Use **Next delivery** or **Play replay** to reveal deliveries in order. Scores are hidden by default, with an option to show the score at the current playback position.
+
+The replay view omits the live image, scoreboard, chat, predictions, AI, and crowd prompts. It does not connect to the live WebSocket. The mode and last watched ball are saved in this browser, and **Show live match** returns to the live feed. This build has no browser push delivery.
+
 ## AI ball commentary
 
 Set `AI_COMMENTARY_ENABLED=1` and `OPENROUTER_API_KEY` on the server to turn on continuous commentary. The simulator saves and broadcasts each delivery before a background worker sends its facts to OpenRouter. The model picks one of the server-validated lines that fit that delivery. The worker stores the line and publishes a separate `{ type: "commentary", seq, innings, text }` event to WebSocket clients that request `commentary=1`.

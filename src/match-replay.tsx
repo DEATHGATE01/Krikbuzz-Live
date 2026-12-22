@@ -29,6 +29,14 @@ export function MatchReplay({ onExit }: { onExit: () => void }) {
   useEffect(() => { heading.current?.focus() }, [])
 
   useEffect(() => {
+    function pauseWhenHidden() {
+      if (document.hidden) setPlaying(false)
+    }
+    document.addEventListener('visibilitychange', pauseWhenHidden)
+    return () => document.removeEventListener('visibilitychange', pauseWhenHidden)
+  }, [])
+
+  useEffect(() => {
     if (!request) return
     const controller = new AbortController()
     const params = new URLSearchParams()
@@ -129,7 +137,7 @@ export function MatchReplay({ onExit }: { onExit: () => void }) {
             {page?.balls.slice().reverse().map((ball) => <li key={ball.seq} data-seq={ball.seq}>
               <span className="delivery-number">{ball.innings % 2 === 1 ? 'MUM' : 'BLR'}</span>
               <span className={`ball-chip ${ball.wicket ? 'wicket' : ball.runs >= 4 ? 'boundary' : ''}`}>{ball.label}</span>
-              <div className="delivery-copy"><p>{ball.batter && <strong>{ball.batter} · </strong>}{ball.commentary}</p></div>
+              <div className="delivery-copy"><p>{ball.batter && !ball.commentary.startsWith(`${ball.batter} `) && <strong>{ball.batter} · </strong>}{ball.commentary}</p></div>
             </li>)}
           </ol>
         </section>

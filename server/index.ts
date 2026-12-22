@@ -13,6 +13,7 @@ import { chatRoutes, initializeChat } from './chat'
 import { completedCommentary, startCommentaryWorker } from './commentary'
 import { initializeCrowd } from './crowd'
 import { initializePredictions, predictionRoutes, settleOver } from './predictions'
+import { replayRoutes } from './replay'
 
 const matchId = 'demo'
 const port = Number(process.env.PORT ?? 3001)
@@ -101,6 +102,7 @@ app.use(`/api/matches/${matchId}`, chatRoutes({
   publish: (event) => { for (const subscriber of chatSubscribers) subscriber(event) },
 }))
 app.use(`/api/matches/${matchId}`, askRoutes(loadCurrentBalls))
+app.use(`/api/matches/${matchId}`, replayRoutes(pool, matchId))
 app.use(`/api/matches/${matchId}`, (request, response, next) => crowd.router(request, response, next))
 app.use('/api', (_request, response) => response.status(404).json({ error: 'Route not found.' }))
 app.use(express.static(resolve('dist')))
