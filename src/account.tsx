@@ -150,6 +150,7 @@ function AuthDialog({ mode, onModeChange, onDismiss, onSuccess }: {
       {pendingEmail ? (
         <form key="verify-email" onSubmit={(event) => void submit(event)} aria-busy={busy}>
           <p>Enter the code sent to <strong>{pendingEmail}</strong>. It expires in 10 minutes.</p>
+          <p>If the email doesn’t arrive, wait a minute before requesting another code.</p>
           <label>Email code
             <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus />
           </label>

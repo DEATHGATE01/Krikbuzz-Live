@@ -6,6 +6,7 @@ import secrets
 import socket
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 from urllib.error import URLError
 from urllib.parse import urlsplit
@@ -61,11 +62,14 @@ def main():
         reserved.bind(('127.0.0.1', 0))
         port = reserved.getsockname()[1]
     base_url = f'http://127.0.0.1:{port}'
+    outbox = TemporaryDirectory(prefix='krikbuzz-signup-')
     env = {**os.environ, 'HOST': '127.0.0.1', 'PORT': str(port), 'NODE_ENV': 'production',
            'KRIKBUZZ_TEST_URL': base_url, 'KRIKBUZZ_TEST_LIVE': '1', 'KRIKBUZZ_TEST_CLIENTS': '50',
            'KRIKBUZZ_TEST_PWNED_FIXTURE': '1', 'KRIKBUZZ_TEST_PYTHON': sys.executable,
            'OPENROUTER_API_KEY': 'local-test-fixture', 'AI_COMMENTARY_ENABLED': '1',
-           'DATABASE_MIGRATION_URL': os.environ['DATABASE_URL'], 'ADMIN_MFA_KEY': secrets.token_hex(32)}
+           'DATABASE_MIGRATION_URL': os.environ['DATABASE_URL'], 'ADMIN_MFA_KEY': secrets.token_hex(32),
+           'KRIKBUZZ_TEST_MAIL': outbox.name, 'SIGNUP_SMTP_URL': 'smtps://signup-fixture.invalid:465',
+           'SIGNUP_FROM_EMAIL': 'signup@example.test'}
     fixture_command = ('node', '--import', 'tsx', 'tests/database_fixture.mjs')
     fixture = json.loads(subprocess.check_output((*fixture_command, 'setup'), cwd=ROOT, text=True, timeout=30))
     # Keep fixture-owner credentials out of the application process.
@@ -76,6 +80,7 @@ def main():
     try:
         server = subprocess.Popen((
             'node', '--import', './tests/mock_pwned_passwords.mjs', '--import', './tests/mock_chat_moderation.mjs',
+            '--import', './tests/mock_signup_mail.mjs',
             '--import', 'tsx', 'server/index.ts',
         ), cwd=ROOT, env=server_env)
         wait_until_ready(server, base_url)
@@ -104,7 +109,10 @@ def main():
                     server.kill()
                     server.wait()
         finally:
-            subprocess.run((*fixture_command, 'cleanup', fixture['role']), cwd=ROOT, check=True, timeout=15)
+            try:
+                subprocess.run((*fixture_command, 'cleanup', fixture['role']), cwd=ROOT, check=True, timeout=15)
+            finally:
+                outbox.cleanup()
 
 
 if __name__ == '__main__':

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { generate } from 'otplib'
-import { enrollAdmin, sessionToken } from './auth_fixtures.mjs'
+import { emailCode, enrollAdmin, sessionToken, signupCookie } from './auth_fixtures.mjs'
 
 const baseUrl = process.env.KRIKBUZZ_TEST_URL ?? 'http://127.0.0.1:3001'
 assert.ok(process.env.DATABASE_URL, 'Use the same local test database as the app.')
@@ -10,10 +10,11 @@ const password = `Local fixture ${scope}`
 const match = '/api/matches/demo'
 const buckets = ['0-5', '6-10', '11+']
 
-function request(path, { body, token, method = body ? 'POST' : 'GET' } = {}) {
+function request(path, { body, token, headers = {}, method = body ? 'POST' : 'GET' } = {}) {
   return fetch(new URL(path, baseUrl), {
     method,
     headers: {
+      ...headers,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
@@ -24,7 +25,11 @@ function request(path, { body, token, method = body ? 'POST' : 'GET' } = {}) {
 async function createUser(index) {
   const email = `${scope}-${index}@example.com`
   const username = `predict_${scope.replaceAll('-', '').slice(0, 16)}_${index}`
-  const response = await request('/api/auth/signup', { body: { username, email, password } })
+  const signup = await request('/api/auth/signup', { body: { username, email, password } })
+  assert.equal(signup.status, 202)
+  const response = await request('/api/auth/signup/verify', {
+    body: { code: emailCode(email) }, headers: { Cookie: signupCookie(signup) },
+  })
   assert.equal(response.status, 201)
   const { user } = await response.json()
   return { email, user, token: sessionToken(response) }

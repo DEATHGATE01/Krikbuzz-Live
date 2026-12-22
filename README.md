@@ -45,7 +45,13 @@ The browser checks use Python Playwright and Chromium. There is one simulator pe
 
 ## Accounts and simulation
 
-The public match is available to guests. The header opens the signup and login forms. `POST /api/auth/signup` requires `username`, `email`, and `password`. `POST /api/auth/login` takes `email` and `password`, plus `code` for admins. Both endpoints return `{ user }` after authentication and issue the session in the HttpOnly cookie. HTTP clients can use a cookie jar and send `X-Krikbuzz-Request: 1` for authenticated writes. Set `NODE_ENV=production` on the HTTPS deployment to enable the cookie's Secure flag.
+The public match is available to guests. `POST /api/auth/signup` accepts `username`, `email`, and `password`, and returns `202` with `{ verificationRequired: true }` for valid submissions regardless of account existence. Submit the emailed six-digit `code` to `POST /api/auth/signup/verify` from the same browser or cookie jar within ten minutes. Successful verification creates the account and returns `{ user }` with an HttpOnly session cookie. `POST /api/auth/login` takes `email` and `password`, plus `code` for admins, and issues the same kind of session.
+
+HTTP clients can use a cookie jar and send `X-Krikbuzz-Request: 1` for authenticated writes. Set `NODE_ENV=production` on the HTTPS deployment to enable the cookie's Secure flag.
+
+To enable signup in production, configure `SIGNUP_SMTP_URL` and `SIGNUP_FROM_EMAIL` with a verified sender and SMTP credentials. The service requires TLS. Existing users can still log in if signup email is unavailable. [Nodemailer SMTP configuration](https://nodemailer.com/smtp)
+
+For development without SMTP, set `HOST=127.0.0.1` and `DEV_SIGNUP_OUTBOX=.local/signup-mail` in `.env`. The local app writes each verification message to that ignored directory. Open the latest JSON message for the address you entered. The file outbox is disabled in production.
 
 Usernames contain 3–30 letters, digits, or underscores, starting with a letter or digit. The server stores them lowercase and rejects duplicates regardless of capitalization. The account header, fan chat, and leaderboard all use the username. Existing accounts keep their current usernames and continue to log in with email and password.
 
@@ -65,7 +71,7 @@ With a correct admin password, login without a code returns `202` and `{ mfaRequ
 
 `POST /api/matches/demo/simulate` returns the next persisted delivery and publishes it to live viewers. The server returns `401` for a guest and `403` for a fan. Cookie-authenticated writes include the `X-Krikbuzz-Request: 1` header.
 
-For standalone integration tests, start the app against a dedicated local test database using its restricted runtime login. In the test terminal, set both `DATABASE_URL` and `DATABASE_MIGRATION_URL` to the test database's owner connection and use the same test-only `ADMIN_MFA_KEY` as the server.
+For standalone integration tests, start the app against a dedicated local test database using its restricted runtime login and local signup outbox. In the test terminal, set both `DATABASE_URL` and `DATABASE_MIGRATION_URL` to the test database's owner connection. Use the same test-only `ADMIN_MFA_KEY` as the server and set `KRIKBUZZ_TEST_MAIL` to the outbox directory.
 
 ```powershell
 npm.cmd run test:auth

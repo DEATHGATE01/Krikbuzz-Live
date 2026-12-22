@@ -25,7 +25,7 @@ try {
         applied_at timestamptz NOT NULL DEFAULT now()
       );
     `)
-    const migrations = ['001-initial.sql', '002-admin-mfa.sql']
+    const migrations = ['001-initial.sql', '002-admin-mfa.sql', '003-signup-verification.sql']
     for (const [index, file] of migrations.entries()) {
       const version = index + 1
       const applied = await database.query('SELECT 1 FROM krikbuzz_schema_migrations WHERE version = $1', [version])
@@ -45,6 +45,7 @@ try {
       GRANT SELECT (id, email, username, role, password_hash, password_nfc),
             INSERT (email, username, password_hash, password_nfc) ON users TO ${grantee};
       GRANT SELECT, INSERT, DELETE ON sessions TO ${grantee};
+      GRANT SELECT, INSERT, UPDATE, DELETE ON signup_challenges TO ${grantee};
       GRANT SELECT ON admin_factors TO ${grantee};
       GRANT UPDATE (last_step, attempts, attempt_window) ON admin_factors TO ${grantee};
       GRANT SELECT, INSERT ON balls, predictions, chat_messages, chat_attempts, watch_rooms,

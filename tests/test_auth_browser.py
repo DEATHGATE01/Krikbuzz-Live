@@ -3,6 +3,7 @@ import os
 from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
+from signup_fixtures import email_code
 
 
 def fill_account_form(dialog, email, password, username=None):
@@ -132,7 +133,10 @@ def test_live_account(browser, base_url):
     page.get_by_role('button', name='Sign up', exact=True).click()
     dialog = page.get_by_role('dialog')
     fill_account_form(dialog, email, password, username)
-    dialog.get_by_role('button', name='Create account').click()
+    dialog.get_by_role('button', name='Send verification code').click()
+    expect(dialog.get_by_role('heading')).to_have_text('Check your email')
+    dialog.get_by_label('Email code').fill(email_code(email))
+    dialog.get_by_role('button', name='Verify email').click()
     expect(page.get_by_text('@' + username, exact=True)).to_be_visible()
     page.reload()
     expect(page.get_by_text('@' + username, exact=True)).to_be_visible()

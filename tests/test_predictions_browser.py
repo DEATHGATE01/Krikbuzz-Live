@@ -2,6 +2,7 @@ import os
 from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
+from signup_fixtures import email_code
 
 
 def test_predictions_ui(browser, base_url):
@@ -58,12 +59,15 @@ def test_predictions_ui(browser, base_url):
 
 def test_live_predictions(browser, base_url):
     page = browser.new_page()
+    email = f'prediction-browser-{uuid4()}@example.com'
     signup = page.request.post(f'{base_url}/api/auth/signup', data={
-        'email': f'prediction-browser-{uuid4()}@example.com',
+        'email': email,
         'username': 'predict_' + uuid4().hex[:16],
         'password': f'Local fixture {uuid4()}',
     })
-    assert signup.status == 201
+    assert signup.status == 202
+    verified = page.request.post(f'{base_url}/api/auth/signup/verify', data={'code': email_code(email)})
+    assert verified.status == 201
     page.goto(f'{base_url}/#match-predictions', wait_until='domcontentloaded')
     panel = page.get_by_role('region', name='Predict the over')
     expect(panel.get_by_role('radio', name='6-10', exact=True)).to_be_visible()

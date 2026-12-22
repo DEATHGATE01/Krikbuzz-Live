@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { hash } from '@node-rs/argon2'
 import { generate } from 'otplib'
 import pg from 'pg'
-import { enrollAdmin, sessionToken } from './auth_fixtures.mjs'
+import { emailCode, enrollAdmin, sessionToken, signupCookie } from './auth_fixtures.mjs'
 
 const baseUrl = process.env.KRIKBUZZ_TEST_URL ?? 'http://127.0.0.1:3001'
 assert.ok(process.env.DATABASE_URL, 'Set DATABASE_URL to the same local test database as the server.')
@@ -26,7 +26,28 @@ function request(path, { method = 'GET', body, token, headers = {} } = {}) {
   })
 }
 
-const signup = await request('/api/auth/signup', { method: 'POST', body: { email, username: username.toUpperCase(), password } })
+function startSignup(body) {
+  return request('/api/auth/signup', { method: 'POST', body })
+}
+
+function verifySignup(cookie, code) {
+  return request('/api/auth/signup/verify', { method: 'POST', body: { code }, headers: { Cookie: cookie } })
+}
+
+const start = await startSignup({ email, username: username.toUpperCase(), password })
+assert.equal(start.status, 202)
+const generic = await start.json()
+assert.deepEqual(generic, { verificationRequired: true })
+assert.ok(start.headers.getSetCookie().every(cookie => !cookie.startsWith('krikbuzz_session=')))
+assert.match(start.headers.get('set-cookie') ?? '', /HttpOnly/i)
+const pendingLogin = await request('/api/auth/login', { method: 'POST', body: { email, password } })
+assert.equal(pendingLogin.status, 401)
+const cookie = signupCookie(start)
+const code = emailCode(email)
+assert.equal((await verifySignup('', code)).status, 400)
+const attempts = await Promise.all([verifySignup(cookie, code), verifySignup(cookie, code)])
+assert.deepEqual(attempts.map(response => response.status).sort(), [201, 400])
+const signup = attempts.find(response => response.ok)
 assert.equal(signup.status, 201)
 assert.match(signup.headers.get('set-cookie') ?? '', /HttpOnly/i)
 assert.match(signup.headers.get('cache-control') ?? '', /no-store/i)
@@ -37,13 +58,21 @@ assert.equal(fan.user.username, username)
 assert.equal(fan.user.role, 'fan')
 const fanToken = sessionToken(signup)
 
-const duplicate = await request('/api/auth/signup', { method: 'POST', body: { email: email.toUpperCase(), username: `other_${username}`, password } })
-assert.equal(duplicate.status, 409)
-const duplicateUsername = await request('/api/auth/signup', {
-  method: 'POST', body: { email: `duplicate-${id}@example.com`, username, password },
-})
-assert.equal(duplicateUsername.status, 409)
-assert.match((await duplicateUsername.json()).error, /username is already taken/)
+const duplicate = await startSignup({ email: email.toUpperCase(), username: `other_${username}`, password })
+assert.equal(duplicate.status, start.status)
+assert.deepEqual(await duplicate.json(), generic)
+assert.ok(duplicate.headers.getSetCookie().every(cookie => !cookie.startsWith('krikbuzz_session=')))
+const registered = await verifySignup(signupCookie(duplicate), emailCode(email))
+assert.equal(registered.status, 409)
+assert.ok(registered.headers.getSetCookie().every(cookie => !cookie.startsWith('krikbuzz_session=')))
+
+const otherEmail = `duplicate-${id}@example.com`
+const duplicateUsername = await startSignup({ email: otherEmail, username, password })
+assert.equal(duplicateUsername.status, start.status)
+assert.deepEqual(await duplicateUsername.json(), generic)
+const usedUsername = await verifySignup(signupCookie(duplicateUsername), emailCode(otherEmail))
+assert.equal(usedUsername.status, 409)
+assert.match((await usedUsername.json()).error, /username is already taken/)
 const rejected = await request('/api/auth/login', { method: 'POST', body: { email, password: 'Incorrect test password' } })
 assert.equal(rejected.status, 401)
 assert.equal((await rejected.json()).error, 'Email or password is incorrect.')
@@ -122,4 +151,4 @@ try {
   await db.query('DELETE FROM users WHERE email = $1', [legacyEmail])
   await db.end()
 }
-console.log('Auth API passed: cookie-only issuance, duplicate checks, session revocation, admin MFA, code replay rejection, and persisted simulation.')
+console.log('Auth API passed: uniform signup responses, email verification and replay rejection, account uniqueness, cookie-only sessions, and admin MFA.')
