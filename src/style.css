@@ -241,6 +241,22 @@ h1 span { color: #b8baf0; font-size: .64em; letter-spacing: -.04em; }
 .ranking strong { color: var(--ink); white-space: nowrap; }
 .chat-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .86rem; font-weight: 600; }
 .chat-status.connected::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #1e8967; }
+.room-tools, .room-invitation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; margin-top: 10px; }
+.room-name { flex: 1 1 8ch; overflow-wrap: anywhere; }
+.room-tools label { min-width: 0; }
+.room-tools button, .room-invitation button { min-height: 38px; }
+.room-invitation { justify-content: space-between; padding: 9px; border-radius: 8px; background: var(--accent-soft); }
+.room-form { margin-top: 9px; }
+.room-form label { display: block; font-size: .9rem; font-weight: 700; }
+.room-form > div { display: flex; gap: 6px; margin-top: 4px; }
+.room-form input, .room-tools select { min-width: 0; max-width: 100%; padding: 6px 8px; border: 1px solid #aab0c8; border-radius: 7px; color: var(--ink); background: var(--surface); font: inherit; }
+.room-form input { flex: 1 1 0; }
+.room-form button { flex: 0 0 auto; }
+.room-form p { margin-top: 4px; color: var(--muted); font-size: .8rem; }
+.room-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 11px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); }
+.room-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; padding-inline: 4px; border-color: transparent; background: transparent; }
+.room-tabs button[aria-selected='true'] { color: var(--accent); background: var(--surface); border-color: var(--line); }
+.room-tabs small { min-width: 18px; padding-inline: 3px; border-radius: 9px; color: var(--accent); background: var(--accent-soft); }
 .chat-log { max-height: 210px; overflow: auto; margin-top: 9px; }
 .chat-log > p, .chat-notice { padding-block: 7px; color: var(--muted); font-size: .9rem; }
 .chat-message { padding: 9px 1px; }

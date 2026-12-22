@@ -7,7 +7,8 @@ import '@fontsource/source-sans-3/latin-700.css'
 import { initialDeliveryCount, previewBalls, scoreMatch, type Ball, type CommentaryEvent } from './match'
 import { AccountControls, type AuthMode, type User } from './account'
 import { Predictions } from './predictions'
-import { FanChat } from './chat'
+import { WatchRoomChat } from './watch-room'
+import { watchInviteFromHash } from './watch-room-types'
 import { AskMatch } from './ask-panel'
 import { BattingGame } from './batting-game'
 import { MatchCrowd } from './crowd'
@@ -84,6 +85,7 @@ const matchSections = [
 type MatchSection = typeof matchSections[number]['id']
 
 function matchSectionFromHash() {
+  if (watchInviteFromHash(window.location.hash)) return 'match-chat'
   return matchSections.find(({ id }) => window.location.hash === `#${id}`)?.id
 }
 
@@ -254,7 +256,7 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
       </div>
       <div hidden={activeActivity !== 'match-ask'}><AskMatch matchId={match?.id ?? 'demo'} /></div>
       <div hidden={activeActivity !== 'match-chat'}>
-        <FanChat matchId={match?.id ?? 'demo'} viewerId={viewer?.id} visible={activeActivity === 'match-chat'} connected={connected} liveMessages={liveMessages} onLogin={(trigger) => openAuth('login', trigger)} />
+        <WatchRoomChat key={viewer?.id ?? 'guest'} matchId={match?.id ?? 'demo'} viewerId={viewer?.id} visible={activeActivity === 'match-chat'} connected={connected} liveMessages={liveMessages} onLogin={(trigger) => openAuth('login', trigger)} />
       </div>
       <div hidden={activeActivity !== 'match-play'}><BattingGame visible={activeActivity === 'match-play'} /></div>
     </aside>
@@ -424,7 +426,7 @@ function App() {
     const url = new URL(window.location.href)
     if (replay) {
       url.searchParams.set('replay', '1')
-      url.hash = ''
+      if (!watchInviteFromHash(url.hash)) url.hash = ''
     } else url.searchParams.delete('replay')
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url)
     try {
