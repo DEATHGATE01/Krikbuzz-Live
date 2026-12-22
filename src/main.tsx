@@ -137,6 +137,7 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
     const requests = new AbortController()
     let socket: WebSocket | undefined
     let retry: number | undefined
+    let reconnectDelay = 1000
     let cursor = 0
     let wasLive = false
     let catchingUp = false
@@ -159,6 +160,7 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
       socket = connection
       connection.onopen = () => {
         if (requests.signal.aborted) return
+        reconnectDelay = 1000
         wasLive = true
         setConnected(true)
         setStatus('Live')
@@ -190,7 +192,9 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
         if (catchUpIfWatched()) return
         setConnected(false)
         setStatus('Reconnecting…')
-        retry = window.setTimeout(subscribe, 1000)
+        const delay = Math.round(reconnectDelay * (0.75 + Math.random() * 0.25))
+        retry = window.setTimeout(subscribe, delay)
+        reconnectDelay = Math.min(reconnectDelay * 2, 30_000)
       }
     }
 

@@ -1,4 +1,5 @@
 import os
+import re
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -85,12 +86,43 @@ def test_live_tabs(browser, base_url):
         page.close()
 
 
+def test_reconnect_backoff(browser, base_url):
+    page = browser.new_page()
+    attempts = []
+
+    def connect(socket):
+        attempts.append(socket)
+        if len(attempts) <= 2:
+            socket.close()
+
+    page.route('**/api/matches', lambda route: route.fulfill(json={'matches': [{'id': 'demo'}]}))
+    page.route(re.compile(r'/api/matches/demo/balls\?'), lambda route: route.fulfill(json={'balls': []}))
+    page.route_web_socket(re.compile(r'/ws\?'), connect)
+    page.clock.install()
+    page.clock.pause_at(page.evaluate('Date.now() + 1000'))
+    page.goto(base_url, wait_until='domcontentloaded')
+    status = page.get_by_role('region', name='Scoreboard').get_by_role('status')
+    expect(status).to_have_text('Reconnecting…')
+    assert len(attempts) == 1
+    page.clock.run_for(1000)
+    # Let the second failed handshake reach the page before advancing its timer.
+    page.evaluate('Promise.resolve()')
+    assert len(attempts) == 2
+    page.clock.run_for(1100)
+    assert len(attempts) == 2
+    page.clock.run_for(900)
+    expect(status).to_have_text('Live')
+    assert len(attempts) == 3
+    page.close()
+
+
 if __name__ == "__main__":
     url = os.environ.get("KRIKBUZZ_TEST_URL", "http://127.0.0.1:5173")
     with sync_playwright() as playwright:
         chromium = playwright.chromium.launch()
         test_match_preview(chromium, url)
         test_mobile_preview(chromium, url)
+        test_reconnect_backoff(chromium, url)
         if os.environ.get("KRIKBUZZ_TEST_LIVE") == "1":
             test_live_tabs(chromium, url)
             print("Two browser tabs received the same live delivery.")
