@@ -56,30 +56,7 @@ function sendSession(response: Response, status: number, user: User, session: Aw
 }
 
 export async function initializeAuth(pool: Pool) {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-      email text NOT NULL UNIQUE,
-      name text,
-      password_hash text NOT NULL,
-      role text NOT NULL DEFAULT 'fan' CHECK (role IN ('fan', 'admin'))
-    );
-    -- Keep old display names for existing rows without requiring them for signup.
-    ALTER TABLE users ALTER COLUMN name DROP NOT NULL;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS password_nfc boolean NOT NULL DEFAULT FALSE;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS username text CHECK (username ~ '^[a-z0-9][a-z0-9_]{2,29}$');
-    UPDATE users SET username = 'fan_' || id::text WHERE username IS NULL;
-    ALTER TABLE users ALTER COLUMN username SET DEFAULT ('fan_' || left(replace(gen_random_uuid()::text, '-', ''), 24));
-    ALTER TABLE users ALTER COLUMN username SET NOT NULL;
-    CREATE UNIQUE INDEX IF NOT EXISTS users_username_key ON users (username);
-    CREATE TABLE IF NOT EXISTS sessions (
-      token_hash text PRIMARY KEY,
-      user_id integer NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-      expires_at timestamptz NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions (expires_at);
-    DELETE FROM sessions WHERE expires_at <= NOW();
-  `)
+  await pool.query('DELETE FROM sessions WHERE expires_at <= NOW()')
   const fallbackHash = await hash(randomBytes(32), hashOptions)
   const router = Router()
   const attempts = () => rateLimit({

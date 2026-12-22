@@ -15,32 +15,6 @@ export async function initializeCrowd({ pool, matchId, currentSeq, findUser, per
   findUser: (request: Request) => Promise<{ id: number } | null>
   permitsWrite: (request: Request) => boolean
 }) {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS match_reactions (
-      match_id text NOT NULL,
-      seq integer NOT NULL,
-      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      reaction text NOT NULL CHECK (reaction IN ('cheer', 'fire', 'clap', 'tense')),
-      PRIMARY KEY (match_id, seq, user_id),
-      FOREIGN KEY (match_id, seq) REFERENCES balls(match_id, seq) ON DELETE CASCADE
-    );
-    CREATE TABLE IF NOT EXISTS match_breaks (
-      match_id text NOT NULL,
-      seq integer NOT NULL,
-      kind text NOT NULL CHECK (kind IN ('strategic', 'drinks', 'rain')),
-      ends_at timestamptz NOT NULL,
-      PRIMARY KEY (match_id, seq),
-      FOREIGN KEY (match_id, seq) REFERENCES balls(match_id, seq) ON DELETE CASCADE
-    );
-    CREATE TABLE IF NOT EXISTS match_break_votes (
-      match_id text NOT NULL,
-      seq integer NOT NULL,
-      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      option integer NOT NULL CHECK (option BETWEEN 0 AND 2),
-      PRIMARY KEY (match_id, seq, user_id),
-      FOREIGN KEY (match_id, seq) REFERENCES match_breaks(match_id, seq) ON DELETE CASCADE
-    );
-  `)
   const previous = await pool.query<BreakRecord>(
     'SELECT seq, kind, ends_at AS "endsAt" FROM match_breaks WHERE match_id = $1 ORDER BY seq DESC LIMIT 1', [matchId],
   )

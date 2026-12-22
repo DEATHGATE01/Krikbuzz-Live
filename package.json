@@ -6,7 +6,8 @@
     "dev:server": "node --env-file-if-exists=.env --import tsx --watch server/index.ts",
     "build": "tsc --noEmit && vite build",
     "start": "node --env-file-if-exists=.env --import tsx server/index.ts",
-    "admin:grant": "node --env-file-if-exists=.env --import tsx server/grant-admin.ts",
+    "db:migrate": "node --env-file-if-exists=.env.migration --import tsx server/migrate.ts",
+    "admin:grant": "node --env-file-if-exists=.env.migration --import tsx server/grant-admin.ts",
     "test:auth": "node tests/test_auth_api.mjs",
     "test:predictions": "node tests/test_predictions_api.mjs",
     "test:live": "node tests/test_live_match.mjs"

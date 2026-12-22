@@ -9,12 +9,13 @@ import type { ChatEvent } from '../src/chat-types'
 import { initializeAuth } from './auth'
 import { askRoutes } from './ask'
 import { advanceBatting, attributeDelivery, openingPair } from './batting'
-import { chatRoutes, initializeChat } from './chat'
+import { chatRoutes } from './chat'
 import { completedCommentary, startCommentaryWorker } from './commentary'
 import { initializeCrowd } from './crowd'
-import { initializePredictions, predictionRoutes, settleOver } from './predictions'
+import { predictionRoutes, settleOver } from './predictions'
+import { verifyRuntimeDatabase } from './database'
 import { replayRoutes } from './replay'
-import { initializeWatchRooms, watchRoomRoutes } from './watch-rooms'
+import { watchRoomRoutes } from './watch-rooms'
 
 const matchId = 'demo'
 const port = Number(process.env.PORT ?? 3001)
@@ -23,6 +24,7 @@ const commentaryEnabled = process.env.AI_COMMENTARY_ENABLED === '1' && Boolean(p
 if (!connectionString) throw new Error('Set DATABASE_URL to a PostgreSQL database.')
 
 const pool = new pg.Pool({ connectionString })
+await verifyRuntimeDatabase(pool)
 const app = express()
 const server = createServer(app)
 const hub = new WebSocketServer({ noServer: true })
@@ -186,36 +188,6 @@ async function attachClient(client: WebSocket, since: number, subscriptions: { c
     }
   }
 }
-
-await pool.query(`
-  CREATE TABLE IF NOT EXISTS matches (id text PRIMARY KEY, home text NOT NULL, away text NOT NULL);
-  CREATE TABLE IF NOT EXISTS balls (
-    match_id text REFERENCES matches (id),
-    seq integer CHECK (seq > 0),
-    innings integer NOT NULL CHECK (innings > 0),
-    runs integer NOT NULL CHECK (runs >= 0),
-    legal boolean NOT NULL,
-    wicket boolean NOT NULL,
-    label text NOT NULL,
-    commentary text NOT NULL,
-    PRIMARY KEY (match_id, seq)
-  );
-  ALTER TABLE balls ADD COLUMN IF NOT EXISTS batter text;
-  ALTER TABLE balls ADD COLUMN IF NOT EXISTS batter_runs integer;
-  ALTER TABLE balls ADD COLUMN IF NOT EXISTS extras integer CHECK (
-    (batter IS NULL AND batter_runs IS NULL AND extras IS NULL) OR
-    (batter IS NOT NULL AND batter_runs IS NOT NULL AND extras IS NOT NULL AND batter_runs >= 0 AND extras >= 0 AND batter_runs + extras = runs)
-  );
-  CREATE INDEX IF NOT EXISTS balls_match_innings_seq_idx ON balls (match_id, innings, seq);
-  ALTER TABLE balls ADD COLUMN IF NOT EXISTS ai_commentary text;
-  ALTER TABLE balls ADD COLUMN IF NOT EXISTS commentary_next_at timestamptz;
-  ALTER TABLE balls ADD COLUMN IF NOT EXISTS commentary_attempts integer NOT NULL DEFAULT 0;
-  CREATE INDEX IF NOT EXISTS balls_commentary_pending_idx ON balls (match_id, commentary_next_at, seq) WHERE commentary_next_at IS NOT NULL;
-  INSERT INTO matches VALUES ('demo', 'Mumbai', 'Bengaluru') ON CONFLICT DO NOTHING;
-`)
-await initializePredictions(pool)
-await initializeChat(pool)
-await initializeWatchRooms(pool)
 
 const latest = await pool.query<{ seq: number }>('SELECT COALESCE(MAX(seq), 0) AS seq FROM balls WHERE match_id = $1', [matchId])
 let seq = latest.rows[0].seq

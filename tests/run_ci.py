@@ -62,12 +62,20 @@ def main():
     env = {**os.environ, 'HOST': '127.0.0.1', 'PORT': str(port), 'NODE_ENV': 'production',
            'KRIKBUZZ_TEST_URL': base_url, 'KRIKBUZZ_TEST_LIVE': '1', 'KRIKBUZZ_TEST_CLIENTS': '50',
            'KRIKBUZZ_TEST_PWNED_FIXTURE': '1', 'KRIKBUZZ_TEST_PYTHON': sys.executable,
-           'OPENROUTER_API_KEY': 'local-test-fixture', 'AI_COMMENTARY_ENABLED': '1'}
-    server = subprocess.Popen((
-        'node', '--import', './tests/mock_pwned_passwords.mjs', '--import', './tests/mock_chat_moderation.mjs',
-        '--import', 'tsx', 'server/index.ts',
-    ), cwd=ROOT, env=env)
+           'OPENROUTER_API_KEY': 'local-test-fixture', 'AI_COMMENTARY_ENABLED': '1',
+           'DATABASE_MIGRATION_URL': os.environ['DATABASE_URL']}
+    fixture_command = ('node', '--import', 'tsx', 'tests/database_fixture.mjs')
+    fixture = json.loads(subprocess.check_output((*fixture_command, 'setup'), cwd=ROOT, text=True, timeout=30))
+    # Keep fixture-owner credentials out of the application process.
+    server_env = {**env, 'DATABASE_URL': fixture['url']}
+    server_env.pop('DATABASE_MIGRATION_URL')
+    server_env.pop('PGPASSWORD', None)
+    server = None
     try:
+        server = subprocess.Popen((
+            'node', '--import', './tests/mock_pwned_passwords.mjs', '--import', './tests/mock_chat_moderation.mjs',
+            '--import', 'tsx', 'server/index.ts',
+        ), cwd=ROOT, env=server_env)
         wait_until_ready(server, base_url)
         for command in REGRESSION:
             print(f'Running {command[-1]}', flush=True)
@@ -80,17 +88,21 @@ def main():
         print('Running tests/test_crowd_api.mjs', flush=True)
         subprocess.run(('node', 'tests/test_crowd_api.mjs'), cwd=ROOT, env=env, check=True, timeout=55)
     finally:
-        if server.poll() is None:
-            if os.name == 'nt':
-                subprocess.run(('taskkill', '/PID', str(server.pid), '/T', '/F'),
-                               capture_output=True, timeout=5)
-            else:
-                server.terminate()
         try:
-            server.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            server.kill()
-            server.wait()
+            if server is not None:
+                if server.poll() is None:
+                    if os.name == 'nt':
+                        subprocess.run(('taskkill', '/PID', str(server.pid), '/T', '/F'),
+                                       capture_output=True, timeout=5)
+                    else:
+                        server.terminate()
+                try:
+                    server.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait()
+        finally:
+            subprocess.run((*fixture_command, 'cleanup', fixture['role']), cwd=ROOT, check=True, timeout=15)
 
 
 if __name__ == '__main__':

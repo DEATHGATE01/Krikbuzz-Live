@@ -13,37 +13,6 @@ function digest(token: string) {
   return createHash('sha256').update(token).digest('hex')
 }
 
-export async function initializeWatchRooms(pool: Pool) {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS watch_rooms (
-      id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
-      match_id text NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
-      owner_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 40)
-    );
-    CREATE TABLE IF NOT EXISTS watch_room_members (
-      room_id uuid REFERENCES watch_rooms(id) ON DELETE CASCADE,
-      user_id integer REFERENCES users(id) ON DELETE CASCADE,
-      PRIMARY KEY (room_id, user_id)
-    );
-    CREATE INDEX IF NOT EXISTS watch_room_members_user_idx ON watch_room_members (user_id, room_id);
-    CREATE TABLE IF NOT EXISTS watch_room_invites (
-      digest text PRIMARY KEY,
-      room_id uuid NOT NULL REFERENCES watch_rooms(id) ON DELETE CASCADE,
-      expires_at timestamptz NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS watch_room_invites_room_idx ON watch_room_invites (room_id);
-    CREATE TABLE IF NOT EXISTS watch_room_messages (
-      id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-      room_id uuid NOT NULL REFERENCES watch_rooms(id) ON DELETE CASCADE,
-      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      text text NOT NULL CHECK (char_length(text) BETWEEN 1 AND 500),
-      created_at timestamptz NOT NULL DEFAULT NOW()
-    );
-    CREATE INDEX IF NOT EXISTS watch_room_messages_room_idx ON watch_room_messages (room_id, id);
-  `)
-}
-
 export function watchRoomRoutes({ pool, matchId, findUser, permitsWrite }: {
   pool: Pool
   matchId: string

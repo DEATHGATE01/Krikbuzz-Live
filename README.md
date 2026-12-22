@@ -4,10 +4,20 @@ A mobile-first match centre for an always-running cricket demo. The first featur
 
 ## Run locally
 
-Use Node.js 22+, npm, and PostgreSQL. Set `DATABASE_URL` in `.env` using `.env.example` as a template. The server creates its tables and seeds the `demo` match on first launch.
+Use Node.js 22+, npm, and PostgreSQL. Create a dedicated `krikbuzz` database and a separate PostgreSQL login called `krikbuzz_runtime`. In `psql`, run the following as the database administrator. Enter a generated password when prompted.
+
+```sql
+CREATE ROLE krikbuzz_runtime LOGIN;
+\password krikbuzz_runtime
+```
+
+Set `DATABASE_URL` in `.env` to that login using `.env.example` as a template. Set `DATABASE_MIGRATION_URL` in a separate, ignored `.env.migration` file to a role that owns the database and its application tables. Run the migration before starting the server and on release upgrades. It handles both fresh databases and existing Krikbuzz tables. Set `DATABASE_RUNTIME_ROLE` in `.env.migration` if you use a different runtime login name.
+
+Keep migration credentials out of the deployed application's environment and service account. The server requires the migrated schema and rejects a database login with schema creation permissions, table ownership, or the ability to assign account roles.
 
 ```powershell
 npm.cmd ci
+npm.cmd run db:migrate
 npm.cmd run build
 npm.cmd start
 ```
@@ -43,7 +53,7 @@ npm.cmd run admin:grant -- admin@example.com
 
 `POST /api/matches/demo/simulate` returns the next persisted delivery and publishes it to live viewers. The server returns `401` for a guest and `403` for a fan. Cookie-authenticated writes include the `X-Krikbuzz-Request: 1` header.
 
-For integration tests, set `DATABASE_URL` to a separate local test database in the server and test terminals. The API tests create test accounts and exercise the same admin grant command. Start the server, then run:
+For standalone integration tests, start the app against a dedicated local test database using its restricted runtime login. In the test terminal, set both `DATABASE_URL` and `DATABASE_MIGRATION_URL` to the test database's owner connection so the test can manage fixtures and exercise the admin grant command.
 
 ```powershell
 npm.cmd run test:auth
@@ -96,7 +106,7 @@ Completed lines appear in REST replay and are also sent on reconnect for balls t
 
 ## Release checks and fan load tests
 
-With `DATABASE_URL` pointing to a dedicated local PostgreSQL database whose name ends in `_test`, run:
+Set `DATABASE_URL` in the test terminal to the owner of a dedicated local PostgreSQL database whose name ends in `_test`. The owner needs permission to create the temporary restricted login that the test server will use. Then run:
 
 ```powershell
 npm.cmd ci

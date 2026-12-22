@@ -3,25 +3,6 @@ import type { Pool } from 'pg'
 import { chatHistoryLimit, maxChatLength, type ChatEvent, type ChatMessage } from '../src/chat-types'
 import { isBlockedChat } from './chat-moderation'
 
-export async function initializeChat(pool: Pool) {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS chat_messages (
-      id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-      match_id text NOT NULL REFERENCES matches(id),
-      user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      text text NOT NULL CHECK (char_length(text) BETWEEN 1 AND 500),
-      created_at timestamptz NOT NULL DEFAULT NOW()
-    );
-    CREATE INDEX IF NOT EXISTS chat_messages_match_id_idx ON chat_messages (match_id, id);
-    CREATE TABLE IF NOT EXISTS chat_attempts (
-      match_id text REFERENCES matches(id),
-      user_id integer REFERENCES users(id) ON DELETE CASCADE,
-      attempts timestamptz[] NOT NULL,
-      PRIMARY KEY (match_id, user_id)
-    );
-  `)
-}
-
 export async function moderatedChatText(pool: Pool, matchId: string, userId: number, value: unknown, response: Response) {
   const text = typeof value === 'string' ? value.trim() : ''
   if (!text || [...text].length > maxChatLength || text.includes('\0')) {
