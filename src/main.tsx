@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react'
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/space-grotesk/latin-700.css'
 import '@fontsource/source-sans-3/latin-400.css'
@@ -11,7 +11,7 @@ import { FanChat } from './chat'
 import { AskMatch } from './ask-panel'
 import { BattingGame } from './batting-game'
 import { MatchCrowd } from './crowd'
-import { MatchReplay } from './match-replay'
+import { catchUpProgressKey, MatchReplay, type CatchUp } from './match-replay'
 import { SiteHeader } from './site-header'
 import { mergeChatMessages, type ChatEvent, type ChatMessage } from './chat-types'
 import './style.css'
@@ -97,7 +97,7 @@ function focusMatchSection(section: MatchSection) {
   }
 }
 
-function LiveMatch({ onReplay }: { onReplay: () => void }) {
+function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (seen: Ball[]) => void }) {
   const [match, setMatch] = useState<Match>()
   const [balls, setBalls] = useState<Ball[]>([])
   const [status, setStatus] = useState('Connecting…')
@@ -107,7 +107,12 @@ function LiveMatch({ onReplay }: { onReplay: () => void }) {
   const [viewer, setViewer] = useState<User | null>(null)
   const [liveMessages, setLiveMessages] = useState<ChatMessage[]>([])
   const [section, setSection] = useState(matchSectionFromHash)
+  const watchedBalls = useRef<Ball[]>([])
   const activeActivity = !section || section === 'match-feed' ? 'match-predictions' : section
+
+  useLayoutEffect(() => {
+    if (!document.hidden) watchedBalls.current = balls
+  }, [balls])
 
   useEffect(() => {
     const updateSection = () => setSection(matchSectionFromHash())
@@ -128,6 +133,7 @@ function LiveMatch({ onReplay }: { onReplay: () => void }) {
     let socket: WebSocket | undefined
     let retry: number | undefined
     let cursor = 0
+    let wasLive = false
     let selectedMatch: Match
 
     function subscribe() {
@@ -138,6 +144,7 @@ function LiveMatch({ onReplay }: { onReplay: () => void }) {
       socket = connection
       connection.onopen = () => {
         if (requests.signal.aborted) return
+        wasLive = true
         setConnected(true)
         setStatus('Live')
       }
@@ -165,6 +172,10 @@ function LiveMatch({ onReplay }: { onReplay: () => void }) {
       }
       connection.onclose = () => {
         if (requests.signal.aborted) return
+        if (wasLive && watchedBalls.current.length) {
+          onCatchUp(watchedBalls.current)
+          return
+        }
         setConnected(false)
         setStatus('Reconnecting…')
         retry = window.setTimeout(subscribe, 1000)
@@ -201,7 +212,7 @@ function LiveMatch({ onReplay }: { onReplay: () => void }) {
       window.clearTimeout(retry)
       socket?.close()
     }
-  }, [])
+  }, [onCatchUp])
 
   const score = scoreMatch(balls)
   const latest = score.timeline.at(-1)
@@ -339,14 +350,23 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, onR
 }
 
 const replayPreference = 'krikbuzz-spoiler-free'
+const catchUpKey = 'krikbuzz-tab-catch-up'
 
 function storedReplayMode() {
   try { return localStorage.getItem(replayPreference) === '1' }
   catch { return false }
 }
 
+function storedCatchUp(): CatchUp | undefined {
+  try {
+    const seen = Number(sessionStorage.getItem(catchUpKey))
+    if (Number.isSafeInteger(seen) && seen > 0) return { seen }
+  } catch { /* The current tab can catch up without storage. */ }
+}
+
 function App() {
   const [replay, setReplay] = useState(() => new URLSearchParams(window.location.search).get('replay') === '1' || storedReplayMode())
+  const [catchUp, setCatchUp] = useState(storedCatchUp)
   const restoringLiveFocus = useRef(false)
 
   useEffect(() => {
@@ -368,18 +388,37 @@ function App() {
       if (replay) localStorage.setItem(replayPreference, '1')
       else localStorage.removeItem(replayPreference)
     } catch { /* The current tab can still switch modes. */ }
-    if (!replay && restoringLiveFocus.current) {
+  }, [replay])
+
+  useEffect(() => {
+    if (!replay && !catchUp && restoringLiveFocus.current) {
       restoringLiveFocus.current = false
       document.getElementById('open-spoiler-replay')?.focus()
     }
-  }, [replay])
+  }, [replay, catchUp])
+
+  const startCatchUp = useCallback((watched: Ball[]) => {
+    const seen = watched.at(-1)?.seq
+    if (seen === undefined) return
+    try {
+      sessionStorage.removeItem(catchUpProgressKey)
+      sessionStorage.setItem(catchUpKey, String(seen))
+    } catch { /* The current tab can catch up without storage. */ }
+    setCatchUp({ seen, watched })
+  }, [])
 
   function showLive() {
     restoringLiveFocus.current = true
+    try {
+      sessionStorage.removeItem(catchUpKey)
+      sessionStorage.removeItem(catchUpProgressKey)
+    } catch { /* The current tab can still return to live. */ }
+    setCatchUp(undefined)
     setReplay(false)
   }
 
-  return replay ? <MatchReplay onExit={showLive} /> : <LiveMatch onReplay={() => setReplay(true)} />
+  return replay || catchUp ? <MatchReplay catchUp={catchUp} onExit={showLive} />
+    : <LiveMatch onReplay={() => setReplay(true)} onCatchUp={startCatchUp} />
 }
 
 const preview = new URLSearchParams(window.location.search).has('preview')

@@ -207,10 +207,10 @@ h1 span { color: #b8baf0; font-size: .64em; letter-spacing: -.04em; }
 .replay-layout { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr); gap: 14px; margin-top: 14px; align-items: start; }
 .replay-controls { padding: 18px; }
 .replay-controls > p { margin-top: 8px; color: var(--muted); }
+.replay-scorecard { margin-top: 12px; padding: 10px 12px; border-radius: 9px; background: var(--accent-soft); }
+.replay-scorecard > span { color: var(--muted); font-weight: 600; }
 .replay-controls .replay-score { color: var(--ink); font: 700 2rem/1.15 var(--display-font); }
 .replay-score span { color: var(--muted); font: 600 .95rem/1.2 'Source Sans 3', system-ui, sans-serif; }
-.replay-score-choice { display: flex; align-items: center; gap: 7px; margin-top: 15px; }
-.replay-score-choice input { accent-color: var(--accent); }
 .feed h2 { font: 700 1.35rem/1.1 var(--display-font); letter-spacing: -.045em; }
 .deliveries { margin: 0; padding: 0 19px; list-style: none; }
 .live-deliveries { max-height: 33rem; overflow: auto; }

@@ -1,4 +1,5 @@
 import os
+import re
 from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -31,8 +32,6 @@ def test_spoiler_mode(browser, base_url):
     page.get_by_role('button', name='Next delivery').click()
     expect(feed).to_contain_text('Opening drive for four.')
     expect(feed).not_to_contain_text('Second delivery wicket.')
-    expect(page.locator('.replay-score')).to_have_count(0)
-    page.get_by_role('checkbox', name='Show score at this delivery').check()
     expect(page.locator('.replay-score')).to_have_text('4/0 after 0.1 overs')
 
     reopened = context.new_page()
@@ -43,7 +42,7 @@ def test_spoiler_mode(browser, base_url):
     reopened.goto(base_url, wait_until='domcontentloaded')
     resumed = reopened.get_by_role('list', name='Watched deliveries')
     expect(resumed.get_by_role('listitem')).to_have_count(1)
-    expect(reopened.locator('.replay-score')).to_have_count(0)
+    expect(reopened.locator('.replay-score')).to_have_text('4/0 after 0.1 overs')
     assert not sockets
     assert all('/api/' not in url or '/replay?' in url for url in requests)
     assert not any('cricket-ground' in url for url in requests)
@@ -58,12 +57,67 @@ def test_spoiler_mode(browser, base_url):
     expect(reopened.get_by_role('status')).to_have_text('You’ve reached the end of this replay.')
     reopened.get_by_role('button', name='Restart replay').click()
     expect(resumed.get_by_role('listitem')).to_have_count(0)
-    reopened.get_by_role('button', name='Show live match').click()
+    reopened.get_by_role('button', name='Reveal live score').click()
     expect(reopened.get_by_role('region', name='Scoreboard')).to_be_visible()
     expect(reopened.get_by_role('button', name='Spoiler-free replay')).to_be_focused()
     expect(page.get_by_role('region', name='Scoreboard')).to_have_count(0)
     assert reopened.evaluate('document.documentElement.scrollWidth <= innerWidth')
     context.close()
+
+
+def test_reconnect_catch_up(browser, base_url):
+    page = browser.new_page(viewport={'width': 390, 'height': 844})
+    first = {'type': 'ball', 'seq': 1, 'innings': 1, 'runs': 4, 'legal': True, 'wicket': False,
+             'label': '4', 'commentary': 'First ball for four.'}
+    balls = [first, {**first, 'seq': 2, 'runs': 2, 'label': '2', 'commentary': 'The second ball goes for two.'},
+             {**first, 'seq': 3, 'runs': 6, 'label': '6', 'commentary': 'Missed boundary.'},
+             {**first, 'seq': 4, 'runs': 0, 'label': 'W', 'wicket': True, 'commentary': 'The live wicket.'}]
+    sockets = []
+    live_requests = []
+    checkpoints = []
+    connection_available = False
+
+    def live_history(route):
+        live_requests.append(route.request.url)
+        route.fulfill(json={'balls': balls[:2] if len(live_requests) == 1 else balls})
+
+    def replay(route):
+        query = parse_qs(urlparse(route.request.url).query)
+        if not connection_available:
+            route.fulfill(status=503)
+            return
+        if 'seen' in query:
+            checkpoints.append(int(query['seen'][0]))
+        after = int(query.get('after', [0])[0])
+        through = int(query.get('through', query.get('seen', [0]))[0])
+        route.fulfill(json={'window': {'start': 1, 'end': 4},
+                            'balls': [ball for ball in balls if after < ball['seq'] <= through], 'finished': through >= 4})
+
+    page.route('**/api/matches/demo/balls?since=0', live_history)
+    page.route('**/api/matches/demo/replay?*', replay)
+    page.route_web_socket(re.compile(r'/ws\?'), sockets.append)
+    page.goto(base_url, wait_until='domcontentloaded')
+    live_score = page.get_by_role('region', name='Scoreboard')
+    expect(live_score.get_by_role('status')).to_have_text('Live')
+    expect(live_score).to_contain_text('6/0')
+    sockets[0].close()
+    expect(page.get_by_text('Catch up after a disconnect')).to_be_visible()
+    expect(live_score).to_have_count(0)
+    expect(page.locator('.replay-score')).to_have_text('6/0 after 0.2 overs')
+    expect(page.get_by_role('status')).to_have_text('Waiting to reconnect…')
+
+    connection_available = True
+    page.get_by_role('button', name='Next delivery').click(timeout=7000)
+    expect(page.locator('.replay-score')).to_have_text('12/0 after 0.3 overs')
+    expect(page.get_by_text('The live wicket.', exact=True)).to_have_count(0)
+    assert checkpoints == [2]
+    assert len(live_requests) == len(sockets) == 1
+    page.reload(wait_until='domcontentloaded')
+    expect(page.locator('.replay-score')).to_have_text('12/0 after 0.3 overs')
+    expect(live_score).to_have_count(0)
+    page.get_by_role('button', name='Reveal live score').click()
+    expect(live_score).to_contain_text('12/1')
+    page.close()
 
 
 def test_recorded_replay(browser, base_url):
@@ -87,6 +141,7 @@ if __name__ == '__main__':
         browser = playwright.chromium.launch()
         url = os.environ.get('KRIKBUZZ_TEST_URL', 'http://127.0.0.1:3001')
         test_spoiler_mode(browser, url)
+        test_reconnect_catch_up(browser, url)
         if os.environ.get('KRIKBUZZ_TEST_LIVE') == '1':
             test_recorded_replay(browser, url)
         browser.close()
