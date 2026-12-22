@@ -13,6 +13,7 @@ import { AskMatch } from './ask-panel'
 import { BattingGame } from './batting-game'
 import { MatchCrowd } from './crowd'
 import { catchUpProgressKey, MatchReplay, type CatchUp } from './match-replay'
+import { activitySections, MatchActivity } from './match-activity'
 import { SiteHeader } from './site-header'
 import { mergeChatMessages, type ChatEvent, type ChatMessage } from './chat-types'
 import './style.css'
@@ -76,13 +77,15 @@ type Match = { id: string; home: string; away: string }
 
 const matchSections = [
   { id: 'match-feed', label: 'Ball by ball' },
-  { id: 'match-predictions', label: 'Predict' },
-  { id: 'match-ask', label: 'Ask' },
-  { id: 'match-chat', label: 'Chat' },
+  ...activitySections,
   { id: 'match-play', label: 'Play' },
 ] as const
 
 type MatchSection = typeof matchSections[number]['id']
+
+function activityFromSection(section?: MatchSection) {
+  return activitySections.find(({ id }) => id === section)?.id
+}
 
 function matchSectionFromHash() {
   if (watchInviteFromHash(window.location.hash)) return 'match-chat'
@@ -110,7 +113,7 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
   const [liveMessages, setLiveMessages] = useState<ChatMessage[]>([])
   const [section, setSection] = useState(matchSectionFromHash)
   const watchedBalls = useRef<Ball[]>([])
-  const activeActivity = !section || section === 'match-feed' ? 'match-predictions' : section
+  const activeActivity = activityFromSection(section)
 
   useLayoutEffect(() => {
     if (!document.hidden && section !== 'match-play') watchedBalls.current = balls
@@ -127,7 +130,7 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
   }, [])
 
   useEffect(() => {
-    if (section) focusMatchSection(section)
+    if (section && !activityFromSection(section)) focusMatchSection(section)
   }, [section])
 
   useEffect(() => {
@@ -241,16 +244,22 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
 
   function navigateTo(id: MatchSection) {
     if (matchSectionFromHash() !== id) window.history.pushState(null, '', `#${id}`)
-    if (section === id) focusMatchSection(id)
+    if (section === id && !activityFromSection(id)) focusMatchSection(id)
     else setSection(id)
   }
 
-  return <MatchCentre match={match} balls={balls} connected={connected} status={status} section={section ?? 'match-feed'} onNavigate={navigateTo} onReplay={onReplay} crowd={
+  function dismissActivity() {
+    const url = new URL(window.location.href)
+    url.hash = ''
+    window.history.replaceState(window.history.state, '', url)
+    setSection(undefined)
+  }
+
+  return <MatchCentre match={match} balls={balls} connected={connected} status={status} section={section ?? 'match-feed'} onNavigate={navigateTo} onDismissActivity={dismissActivity} onReplay={onReplay} crowd={
     <MatchCrowd matchId={match?.id ?? 'demo'} signedIn={viewer !== null} onLogin={(trigger) => openAuth('login', trigger)} />
   } header={
     <AccountControls mode={authMode} onOpen={openAuth} onModeChange={setAuthMode} onDismiss={dismissAuth} onSessionChange={setViewer} />
-  }>
-    <aside className="match-sidebar" aria-label="Match activity">
+  } activities={<>
       <div hidden={activeActivity !== 'match-predictions'}>
         <Predictions matchId={match?.id ?? 'demo'} revision={predictionRevision} viewerId={viewer?.id} onLogin={(trigger) => openAuth('login', trigger)} />
       </div>
@@ -258,21 +267,25 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
       <div hidden={activeActivity !== 'match-chat'}>
         <WatchRoomChat key={viewer?.id ?? 'guest'} matchId={match?.id ?? 'demo'} viewerId={viewer?.id} visible={activeActivity === 'match-chat'} connected={connected} liveMessages={liveMessages} onLogin={(trigger) => openAuth('login', trigger)} />
       </div>
-      <div hidden={activeActivity !== 'match-play'}><BattingGame visible={activeActivity === 'match-play'} /></div>
+  </>}>
+    <aside className="match-sidebar" aria-label="Batting game" hidden={section !== 'match-play'}>
+      <BattingGame visible={section === 'match-play'} />
     </aside>
   </MatchCentre>
 }
 
-function MatchCentre({ match, balls, connected, status, section, onNavigate, onReplay, crowd, header, children }: {
+function MatchCentre({ match, balls, connected, status, section, onNavigate, onDismissActivity, onReplay, crowd, header, activities, children }: {
   match?: Match
   balls: Ball[]
   connected: boolean
   status: string
   section?: MatchSection
   onNavigate?: (id: MatchSection) => void
+  onDismissActivity?: () => void
   onReplay?: () => void
   crowd?: ReactNode
   header?: ReactNode
+  activities?: ReactNode
   children?: ReactNode
 }) {
   const score = scoreMatch(balls)
@@ -283,36 +296,12 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, onR
   const currentOver = score.timeline.at(-1)?.over
   const overDeliveries = score.timeline.filter((ball) => ball.over === currentOver)
   const gameActive = section === 'match-play'
-  const chatActive = section === 'match-chat'
-  const matchPage = useRef<HTMLElement>(null)
-
-  useEffect(() => {
-    const page = matchPage.current
-    const viewport = window.visualViewport
-    if (!chatActive || !page || !viewport) return
-
-    const fitChatViewport = () => {
-      const unzoomed = viewport.scale === 1
-      page.style.setProperty('--chat-viewport-top', unzoomed ? `${Math.max(0, viewport.offsetTop)}px` : '0px')
-      page.style.setProperty('--chat-viewport-height', unzoomed ? `${viewport.height}px` : '100dvh')
-    }
-
-    fitChatViewport()
-    viewport.addEventListener('resize', fitChatViewport)
-    viewport.addEventListener('scroll', fitChatViewport)
-    return () => {
-      viewport.removeEventListener('resize', fitChatViewport)
-      viewport.removeEventListener('scroll', fitChatViewport)
-      page.style.removeProperty('--chat-viewport-top')
-      page.style.removeProperty('--chat-viewport-height')
-    }
-  }, [chatActive])
 
   return (
     <>
       <SiteHeader>{header ?? <a className="preview-label" href="/">Live match</a>}</SiteHeader>
 
-      <main ref={matchPage} className={`page${chatActive ? ' match-with-chat' : ''}`}>
+      <main className="page">
         <section className="scoreboard" aria-labelledby="scoreboard-title" hidden={gameActive}>
           <div className="match-heading">
             <div>
@@ -356,16 +345,9 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, onR
               }
             }}>{label}</a>)}
           </nav>
-          {chatActive && <div className="chat-score-strip" role="group" aria-label="Live score while chatting">
-            {balls.length > 0 ? <>
-              <span>{batting} batting</span>
-              <strong>{score.runs}/{score.wickets}</strong>
-              <span>{score.overs} overs</span>
-            </> : <span>Waiting for the score…</span>}
-          </div>}
         </div>}
 
-        <div className={`columns ${children ? '' : 'single-column'}${gameActive ? ' game-columns' : ''}`}>
+        <div className={`columns ${!children || (section && !gameActive) ? 'single-column' : ''}${gameActive ? ' game-columns' : ''}`}>
           <section className="feed panel" id="match-feed" tabIndex={-1} aria-labelledby="feed-title">
             <div className="panel-heading">
               <h2 id="feed-title">Ball by ball</h2>
@@ -389,6 +371,10 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, onR
 
           {children}
         </div>
+        {activities && onNavigate && onDismissActivity && <MatchActivity active={activityFromSection(section)} batting={batting}
+          score={balls.length ? `${score.runs}/${score.wickets}` : undefined} overs={score.overs} onNavigate={onNavigate} onDismiss={onDismissActivity}>
+          {activities}
+        </MatchActivity>}
       </main>
     </>
   )

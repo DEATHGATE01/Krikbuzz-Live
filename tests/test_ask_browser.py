@@ -48,7 +48,7 @@ def test_ask_ui(browser, base_url):
     pending.pop().fulfill(json={'answer': 'Mehta leads this innings with 24 runs.'})
     expect(panel.get_by_role('status')).to_have_text('Mehta leads this innings with 24 runs.')
     expect(field).to_have_value('  What is the score?  ')
-    shortcuts.get_by_role('link', name='Chat', exact=True).click()
+    page.get_by_role('navigation', name='Activity panels').get_by_role('link', name='Chat', exact=True).click()
     expect(page.get_by_role('region', name='Fan chat')).to_be_focused()
     expect(panel).to_be_hidden()
     page.go_back()

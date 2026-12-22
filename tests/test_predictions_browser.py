@@ -26,12 +26,13 @@ def test_predictions_ui(browser, base_url):
     page.route('**/api/matches/demo/leaderboard', lambda route: route.fulfill(json={'leaderboard': ranking}))
     page.route('**/api/auth/me', lambda route: route.fulfill(status=401, json={'error': 'Log in first.'}))
     page.goto(base_url)
+    page.get_by_role('navigation', name='Match sections').get_by_role('link', name='Predict').click()
     panel = page.get_by_role('region', name='Predict the over')
     leaderboard = page.get_by_role('region', name='Leaderboard')
     expect(leaderboard).to_contain_text('Scores appear after the first predicted over ends.')
     login = panel.get_by_role('button', name='Log in to predict')
     login.click()
-    expect(page.get_by_role('dialog')).to_be_visible()
+    expect(page.get_by_role('dialog', name='Log in to Krikbuzz Live')).to_be_visible()
     page.keyboard.press('Escape')
     expect(login).to_be_focused()
 
@@ -63,7 +64,7 @@ def test_live_predictions(browser, base_url):
         'password': f'Local fixture {uuid4()}',
     })
     assert signup.status == 201
-    page.goto(base_url, wait_until='domcontentloaded')
+    page.goto(f'{base_url}/#match-predictions', wait_until='domcontentloaded')
     panel = page.get_by_role('region', name='Predict the over')
     expect(panel.get_by_role('radio', name='6-10', exact=True)).to_be_visible()
     panel.get_by_role('radio', name='6-10', exact=True).check()

@@ -36,7 +36,7 @@ def test_chat_ui(browser, base_url):
     log = panel.get_by_role('log')
     expect(log).to_contain_text('No messages yet.')
     panel.get_by_role('button', name='Log in to chat').click()
-    expect(page.get_by_role('dialog')).to_be_visible()
+    expect(page.get_by_role('dialog', name='Log in to Krikbuzz Live')).to_be_visible()
     page.keyboard.press('Escape')
 
     signed_in = True
@@ -44,10 +44,11 @@ def test_chat_ui(browser, base_url):
     field = panel.get_by_role('textbox', name='Message')
     send = panel.get_by_role('button', name='Send message')
     expect(send).to_be_disabled()
+    activity = page.get_by_role('navigation', name='Activity panels')
     field.fill('Draft for the next over')
-    shortcuts.get_by_role('link', name='Predict', exact=True).click()
+    activity.get_by_role('link', name='Predict', exact=True).click()
     expect(panel).to_be_hidden()
-    shortcuts.get_by_role('link', name='Chat', exact=True).click()
+    activity.get_by_role('link', name='Chat', exact=True).click()
     expect(field).to_have_value('Draft for the next over')
     field.fill('fixture blocked message')
     send.click()
@@ -71,7 +72,7 @@ def test_live_chat(browser, base_url, fans):
         login = page.request.post(f'{base_url}/api/auth/login', data={'email': fan['email'], 'password': fan['password']})
         assert login.status == 200
         page.goto(f'{base_url}/#match-chat', wait_until='domcontentloaded')
-        expect(page.get_by_role('button', name='Sign out')).to_be_visible()
+        expect(page.locator('.account-controls').get_by_text('Sign out', exact=True)).to_be_visible()
         expect(page.get_by_role('region', name='Fan chat').get_by_text('Live', exact=True)).to_be_visible()
         pages.append(page)
 
@@ -118,9 +119,12 @@ def test_mobile_chat_score(browser, base_url):
         page.route('**/api/matches/demo/chat', lambda route: route.fulfill(json={'messages': messages}))
         page.route_web_socket(re.compile(r'/ws\?'), sockets.append)
         page.goto(base_url, wait_until='domcontentloaded')
-        strip = page.get_by_role('group', name='Live score while chatting')
+        strip = page.get_by_role('group', name='Live score')
         expect(strip).to_have_count(0)
-        page.get_by_role('link', name='Chat', exact=True).click()
+        open_chat = page.get_by_role('navigation', name='Match sections').get_by_role('link', name='Chat', exact=True)
+        open_chat.click()
+        overlay = page.get_by_role('dialog', name='Match activity')
+        expect(overlay).to_be_visible()
         expect(strip).to_contain_text('Mumbai batting')
         expect(strip).to_contain_text('4/0')
         expect(strip).to_contain_text('0.1 overs')
@@ -129,14 +133,13 @@ def test_mobile_chat_score(browser, base_url):
         log = panel.get_by_role('log')
         expect(log).to_contain_text('Chat fixture 24')
         log.evaluate('log => log.scrollTop = 0')
-        page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
-        expect(page.get_by_role('region', name='Scoreboard')).not_to_be_in_viewport()
         expect(strip).to_be_in_viewport(ratio=1)
 
         page.set_viewport_size({'width': width, 'height': 410})
         field = panel.get_by_role('textbox', name='Message')
         field.fill('Following the score while typing')
         field.scroll_into_view_if_needed()
+        overlay.locator('.activity-overlay-body').evaluate('body => body.scrollTop = body.scrollHeight')
         expect(field).to_be_focused()
         expect(field).to_be_in_viewport(ratio=1)
         expect(panel.get_by_role('button', name='Send message')).to_be_in_viewport(ratio=1)
@@ -149,6 +152,10 @@ def test_mobile_chat_score(browser, base_url):
         expect(strip).to_contain_text('4/1')
         expect(strip).to_contain_text('0.2 overs')
         expect(field).to_have_value('Following the score while typing')
+        expect(overlay.locator('.activity-overlay-body')).not_to_have_js_property('scrollTop', 0)
+        page.keyboard.press('Escape')
+        expect(overlay).to_have_count(0)
+        expect(open_chat).to_be_focused()
 
         page.route('**/api/matches/demo/replay?*', lambda route: route.fulfill(json={
             'window': {'start': 1, 'end': 2}, 'balls': [], 'finished': False,

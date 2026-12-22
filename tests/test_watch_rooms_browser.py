@@ -58,7 +58,7 @@ def test_room_workflow(browser, base_url):
     invite = host.get_by_role('textbox', name='Invite link')
     expect(invite).to_have_value(f'{base_url}/#watch-room={token}')
     expect(host.get_by_role('tab', name='Room chat')).to_have_attribute('aria-selected', 'true')
-    expect(host.get_by_role('group', name='Live score while chatting')).to_be_in_viewport()
+    expect(host.get_by_role('group', name='Live score')).to_be_in_viewport()
 
     guest.goto(invite.input_value(), wait_until='domcontentloaded')
     expect(guest.get_by_text('@watch_guest', exact=True)).to_be_visible()
@@ -102,20 +102,20 @@ def test_live_watch_rooms(browser, base_url, viewers):
                                    'url': f'{base_url}/api/', 'httpOnly': True, 'sameSite': 'Strict'}])
     host, relative, outsider = pages
     host.goto(f'{base_url}/#match-chat', wait_until='domcontentloaded')
-    expect(host.get_by_role('button', name='Sign out')).to_be_visible()
+    expect(host.locator('.account-controls').get_by_text('Sign out', exact=True)).to_be_visible()
     host.get_by_role('button', name='New room').click()
     host.get_by_role('textbox', name='Room name').fill('Watch-party family room')
     host.get_by_role('button', name='Create room', exact=True).click()
     invite = host.get_by_role('textbox', name='Invite link')
     expect(invite).to_be_visible()
     relative.goto(invite.input_value(), wait_until='domcontentloaded')
-    expect(relative.get_by_role('button', name='Sign out')).to_be_visible()
+    expect(relative.locator('.account-controls').get_by_text('Sign out', exact=True)).to_be_visible()
     relative.get_by_role('button', name='Join watch room').click()
     room_choice = relative.get_by_role('combobox', name='Watch room')
     expect(room_choice.locator('option:checked')).to_have_text('Watch-party family room')
     expect(relative.get_by_role('tab', name='Room chat')).to_have_attribute('aria-selected', 'true')
     outsider.goto(f'{base_url}/#match-chat', wait_until='domcontentloaded')
-    expect(outsider.get_by_role('button', name='Sign out')).to_be_visible()
+    expect(outsider.locator('.account-controls').get_by_text('Sign out', exact=True)).to_be_visible()
     expect(outsider.get_by_role('tab', name='Room chat')).to_have_count(0)
 
     room_message = 'I saved a seat for you in our private browser test.'
