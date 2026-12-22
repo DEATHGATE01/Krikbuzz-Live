@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { generate } from 'otplib'
+import { enrollAdmin, sessionToken } from './auth_fixtures.mjs'
 
 const baseUrl = process.env.KRIKBUZZ_TEST_URL ?? 'http://127.0.0.1:3001'
 assert.ok(process.env.DATABASE_URL, 'Use the same local test database as the app.')
@@ -25,7 +26,8 @@ async function createUser(index) {
   const username = `predict_${scope.replaceAll('-', '').slice(0, 16)}_${index}`
   const response = await request('/api/auth/signup', { body: { username, email, password } })
   assert.equal(response.status, 201)
-  return { email, ...await response.json() }
+  const { user } = await response.json()
+  return { email, user, token: sessionToken(response) }
 }
 
 async function advance(token) {
@@ -59,7 +61,11 @@ async function currentOver(target) {
 }
 
 const [admin, ...fans] = await Promise.all([0, 1, 2, 3].map(createUser))
-execFileSync(process.execPath, ['--import', 'tsx', 'server/grant-admin.ts', admin.email], { stdio: 'pipe' })
+const secret = enrollAdmin(admin.email)
+assert.equal((await request(`${match}/simulate`, { method: 'POST', token: admin.token })).status, 401)
+const login = await request('/api/auth/login', { body: { email: admin.email, password, code: await generate({ secret }) } })
+assert.equal(login.status, 200)
+admin.token = sessionToken(login)
 
 let target = await openWindow()
 for (let count = 0; !target && count < 20; count++) {

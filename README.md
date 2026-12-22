@@ -39,21 +39,27 @@ The browser checks use Python Playwright and Chromium. There is one simulator pe
 
 ## Accounts and simulation
 
-The public match is available to guests. The header opens the signup and login forms. `POST /api/auth/signup` requires `username`, `email`, and `password`. `POST /api/auth/login` takes `email` and `password`. Both return `{ token, user }`. API clients send the token as `Authorization: Bearer <token>`. The browser uses the HTTP-only session cookie. Set `NODE_ENV=production` on the HTTPS deployment to enable its Secure flag.
+The public match is available to guests. The header opens the signup and login forms. `POST /api/auth/signup` requires `username`, `email`, and `password`. `POST /api/auth/login` takes `email` and `password`, plus `code` for admins. Both endpoints return `{ user }` after authentication and issue the session in the HttpOnly cookie. HTTP clients can use a cookie jar and send `X-Krikbuzz-Request: 1` for authenticated writes. Set `NODE_ENV=production` on the HTTPS deployment to enable the cookie's Secure flag.
 
 Usernames contain 3–30 letters, digits, or underscores, starting with a letter or digit. The server stores them lowercase and rejects duplicates regardless of capitalization. The account header, fan chat, and leaderboard all use the username. Existing accounts keep their current usernames and continue to log in with email and password.
 
 New passwords use 8–128 Unicode characters, counted after NFC normalization. Spaces, emoji, passphrases, and pasting from a password manager are supported. On signup, the server checks the entire password against a bundled common-password list, account-specific values, and [Pwned Passwords](https://haveibeenpwned.com/API/v3#PwnedPasswords). The remote lookup sends only a five-character hash prefix and compares suffixes locally. If the service is unavailable, signup asks the user to retry. Existing passwords keep working at login and have no scheduled expiration.
 
-Signup always creates a fan. After creating an account through the UI, a database operator can grant it admin access from the project directory:
+Signup always creates a fan. To enable admin sign-in, set `ADMIN_MFA_KEY` in the server environment or local `.env` to a stable 32-byte random key in hexadecimal. Generate it with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` in a private terminal. Keep a secure copy of the key. Changing it requires re-enrolling existing admins.
+
+After running `npm run db:migrate`, a database operator can enroll an existing account from the project directory using the same key:
 
 ```powershell
 npm.cmd run admin:grant -- admin@example.com
 ```
 
+Run this command privately. Enter the printed setup key as a time-based account in the administrator's authenticator app. Use `--rotate` to replace a lost or compromised setup key. Enrollment and rotation revoke that account's existing sessions. The upgrade also revokes existing admin sessions, so current administrators must enroll before signing in again.
+
+With a correct admin password, login without a code returns `202` and `{ mfaRequired: true }` without issuing a session. Resubmit both credentials with the six-digit code to sign in. Each successful code can be used once, and the server limits attempts. [OWASP MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html)
+
 `POST /api/matches/demo/simulate` returns the next persisted delivery and publishes it to live viewers. The server returns `401` for a guest and `403` for a fan. Cookie-authenticated writes include the `X-Krikbuzz-Request: 1` header.
 
-For standalone integration tests, start the app against a dedicated local test database using its restricted runtime login. In the test terminal, set both `DATABASE_URL` and `DATABASE_MIGRATION_URL` to the test database's owner connection so the test can manage fixtures and exercise the admin grant command.
+For standalone integration tests, start the app against a dedicated local test database using its restricted runtime login. In the test terminal, set both `DATABASE_URL` and `DATABASE_MIGRATION_URL` to the test database's owner connection and use the same test-only `ADMIN_MFA_KEY` as the server.
 
 ```powershell
 npm.cmd run test:auth

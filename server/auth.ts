@@ -5,6 +5,7 @@ import { rateLimit } from 'express-rate-limit'
 import type { Pool, PoolClient } from 'pg'
 import { signupPasswordError } from './passwords'
 import { isPwnedPassword } from './pwned-passwords'
+import { completeAdminSignIn } from './admin-mfa'
 
 const sessionCookie = 'krikbuzz_session'
 const sessionLifetime = 12 * 60 * 60 * 1000
@@ -43,16 +44,17 @@ function readSession(request: Request) {
   return cookie ? { token: cookie[1], browser: true } : null
 }
 
-async function issueSession(database: Pick<PoolClient, 'query'>, userId: number) {
+async function issueSession(database: Pick<PoolClient, 'query'>, userId: number, adminVerified = false) {
   const token = randomBytes(32).toString('base64url')
   const expires = new Date(Date.now() + sessionLifetime)
-  await database.query('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)', [tokenDigest(token), userId, expires])
+  await database.query('INSERT INTO sessions (token_hash, user_id, expires_at, admin_verified) VALUES ($1, $2, $3, $4)',
+    [tokenDigest(token), userId, expires, adminVerified])
   return { token, expires }
 }
 
 function sendSession(response: Response, status: number, user: User, session: Awaited<ReturnType<typeof issueSession>>) {
   response.cookie(sessionCookie, session.token, { ...cookieOptions, expires: session.expires })
-  response.status(status).json({ token: session.token, user })
+  response.status(status).json({ user })
 }
 
 export async function initializeAuth(pool: Pool) {
@@ -147,6 +149,29 @@ export async function initializeAuth(pool: Pool) {
       return
     }
     const { id, email, username, role } = account
+    if (role === 'admin') {
+      const result = await completeAdminSignIn(pool, id, request.body?.code, (database) => issueSession(database, id, true))
+      switch (result.status) {
+        case 'verified':
+          sendSession(response, 200, { id, email, username, role }, result.session)
+          return
+        case 'required':
+          response.status(202).json({ mfaRequired: true })
+          return
+        case 'unenrolled':
+          response.status(403).json({ error: 'An operator must set up your authenticator before you can sign in.' })
+          return
+        case 'limited':
+          response.set('Retry-After', '300').status(429).json({ error: 'Too many authenticator attempts. Try again in five minutes.' })
+          return
+        case 'unavailable':
+          response.status(503).json({ error: 'Admin sign-in is temporarily unavailable.' })
+          return
+        case 'invalid':
+          response.status(401).json({ error: 'Authenticator code is incorrect or expired.' })
+          return
+      }
+    }
     const session = await issueSession(pool, id)
     sendSession(response, 200, { id, email, username, role }, session)
   })
@@ -156,7 +181,8 @@ export async function initializeAuth(pool: Pool) {
     if (!session) return null
     const result = await pool.query<User>(
       `SELECT u.id, u.email, u.username, u.role FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = $1 AND s.expires_at > NOW()`, [tokenDigest(session.token)],
+       WHERE s.token_hash = $1 AND s.expires_at > NOW()
+         AND (u.role = 'fan' OR s.admin_verified)`, [tokenDigest(session.token)],
     )
     return result.rows[0] ?? null
   }

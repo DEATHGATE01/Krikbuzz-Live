@@ -69,8 +69,7 @@ def test_live_chat(browser, base_url, fans):
     pages = []
     for fan in fans:
         page = browser.new_page()
-        login = page.request.post(f'{base_url}/api/auth/login', data={'email': fan['email'], 'password': fan['password']})
-        assert login.status == 200
+        page.context.add_cookies([{'name': 'krikbuzz_session', 'value': fan['token'], 'url': base_url, 'httpOnly': True}])
         page.goto(f'{base_url}/#match-chat', wait_until='domcontentloaded')
         expect(page.locator('.account-controls').get_by_text('Sign out', exact=True)).to_be_visible()
         expect(page.get_by_role('region', name='Fan chat').get_by_text('Live', exact=True)).to_be_visible()

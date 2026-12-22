@@ -25,10 +25,14 @@ try {
         applied_at timestamptz NOT NULL DEFAULT now()
       );
     `)
-    const { rowCount } = await database.query('SELECT 1 FROM krikbuzz_schema_migrations WHERE version = 1')
-    if (rowCount === 0) {
-      await database.query(await readFile(new URL('./migrations/001-initial.sql', import.meta.url), 'utf8'))
-      await database.query('INSERT INTO krikbuzz_schema_migrations (version) VALUES (1)')
+    const migrations = ['001-initial.sql', '002-admin-mfa.sql']
+    for (const [index, file] of migrations.entries()) {
+      const version = index + 1
+      const applied = await database.query('SELECT 1 FROM krikbuzz_schema_migrations WHERE version = $1', [version])
+      if (applied.rowCount === 0) {
+        await database.query(await readFile(new URL(file, new URL('./migrations/', import.meta.url)), 'utf8'))
+        await database.query('INSERT INTO krikbuzz_schema_migrations (version) VALUES ($1)', [version])
+      }
     }
 
     const grantee = pg.escapeIdentifier(runtimeRole)
@@ -41,6 +45,8 @@ try {
       GRANT SELECT (id, email, username, role, password_hash, password_nfc),
             INSERT (email, username, password_hash, password_nfc) ON users TO ${grantee};
       GRANT SELECT, INSERT, DELETE ON sessions TO ${grantee};
+      GRANT SELECT ON admin_factors TO ${grantee};
+      GRANT UPDATE (last_step, attempts, attempt_window) ON admin_factors TO ${grantee};
       GRANT SELECT, INSERT ON balls, predictions, chat_messages, chat_attempts, watch_rooms,
         watch_room_members, watch_room_invites, watch_room_messages, match_reactions, match_breaks,
         match_break_votes TO ${grantee};

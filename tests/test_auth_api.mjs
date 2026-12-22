@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { hash } from '@node-rs/argon2'
+import { generate } from 'otplib'
 import pg from 'pg'
+import { enrollAdmin, sessionToken } from './auth_fixtures.mjs'
 
 const baseUrl = process.env.KRIKBUZZ_TEST_URL ?? 'http://127.0.0.1:3001'
 assert.ok(process.env.DATABASE_URL, 'Set DATABASE_URL to the same local test database as the server.')
@@ -30,10 +31,11 @@ assert.equal(signup.status, 201)
 assert.match(signup.headers.get('set-cookie') ?? '', /HttpOnly/i)
 assert.match(signup.headers.get('cache-control') ?? '', /no-store/i)
 const fan = await signup.json()
+assert.deepEqual(Object.keys(fan), ['user'])
 assert.deepEqual(Object.keys(fan.user).sort(), ['email', 'id', 'role', 'username'])
 assert.equal(fan.user.username, username)
 assert.equal(fan.user.role, 'fan')
-assert.match(fan.token, /^[A-Za-z0-9_-]{43}$/)
+const fanToken = sessionToken(signup)
 
 const duplicate = await request('/api/auth/signup', { method: 'POST', body: { email: email.toUpperCase(), username: `other_${username}`, password } })
 assert.equal(duplicate.status, 409)
@@ -49,14 +51,16 @@ assert.equal((await rejected.json()).error, 'Email or password is incorrect.')
 const login = await request('/api/auth/login', { method: 'POST', body: { email: email.toUpperCase(), password: password.normalize('NFC') } })
 assert.equal(login.status, 200)
 const signedIn = await login.json()
+assert.deepEqual(Object.keys(signedIn), ['user'])
 assert.equal(signedIn.user.id, fan.user.id)
-assert.notEqual(signedIn.token, fan.token)
-const profile = await request('/api/auth/me', { token: signedIn.token })
+const loginToken = sessionToken(login)
+assert.notEqual(loginToken, fanToken)
+const profile = await request('/api/auth/me', { headers: { Cookie: `krikbuzz_session=${loginToken}` } })
 assert.equal(profile.status, 200)
 assert.deepEqual((await profile.json()).user, fan.user)
 
 assert.equal((await request(simulation, { method: 'POST' })).status, 401)
-assert.equal((await request(simulation, { method: 'POST', token: signedIn.token })).status, 403)
+assert.equal((await request(simulation, { method: 'POST', token: loginToken })).status, 403)
 
 const adminFixture = new pg.Pool({ connectionString: process.env.DATABASE_URL })
 try {
@@ -64,17 +68,28 @@ try {
 } finally {
   await adminFixture.end()
 }
-execFileSync(process.execPath, ['--import', 'tsx', 'server/grant-admin.ts', adminEmail], { stdio: 'pipe' })
-const adminLogin = await request('/api/auth/login', { method: 'POST', body: { email: adminEmail, password } })
-assert.equal(adminLogin.status, 200)
+const secret = enrollAdmin(adminEmail)
+const challenge = await request('/api/auth/login', { method: 'POST', body: { email: adminEmail, password } })
+assert.equal(challenge.status, 202)
+assert.deepEqual(await challenge.json(), { mfaRequired: true })
+assert.equal(challenge.headers.get('set-cookie'), null)
+const adminCredentials = { email: adminEmail, password, code: await generate({ secret }) }
+const completed = await Promise.all([1, 2].map(() =>
+  request('/api/auth/login', { method: 'POST', body: adminCredentials })))
+assert.deepEqual(completed.map(response => response.status).sort(), [200, 401])
+assert.equal(completed.find(response => response.status === 401).headers.get('set-cookie'), null)
+const adminLogin = completed.find(response => response.ok)
 const admin = await adminLogin.json()
+assert.deepEqual(Object.keys(admin), ['user'])
 assert.equal(admin.user.role, 'admin')
 assert.match(admin.user.username, /^fan_[0-9a-f]{24}$/)
 const adminCookie = adminLogin.headers.get('set-cookie')?.split(';', 1)[0]
 assert.ok(adminCookie)
 assert.equal((await request(simulation, { method: 'POST', headers: { Cookie: adminCookie } })).status, 403)
 
-const simulated = await Promise.all([1, 2].map(() => request(simulation, { method: 'POST', token: admin.token })))
+const simulated = await Promise.all([1, 2].map(() => request(simulation, {
+  method: 'POST', headers: { Cookie: adminCookie, 'X-Krikbuzz-Request': '1' },
+})))
 assert.ok(simulated.every((response) => response.status === 200))
 const emitted = await Promise.all(simulated.map((response) => response.json()))
 const sequences = emitted.map(({ ball }) => ball.seq).sort((a, b) => a - b)
@@ -83,8 +98,8 @@ const history = await request(`/api/matches/demo/balls?since=${sequences[0] - 1}
 const persisted = (await history.json()).balls.map(({ seq }) => seq)
 assert.ok(sequences.every((seq) => persisted.includes(seq)))
 
-assert.equal((await request('/api/auth/logout', { method: 'POST', token: signedIn.token })).status, 204)
-assert.equal((await request('/api/auth/me', { token: signedIn.token })).status, 401)
+assert.equal((await request('/api/auth/logout', { method: 'POST', token: loginToken })).status, 204)
+assert.equal((await request('/api/auth/me', { token: loginToken })).status, 401)
 const pwnedFixture = process.env.KRIKBUZZ_TEST_PWNED_FIXTURE === '1'
 const blockedPassword = pwnedFixture ? 'synthetic pwned test phrase' : 'password123'
 const passwordCheck = await request('/api/auth/signup', {
@@ -107,4 +122,4 @@ try {
   await db.query('DELETE FROM users WHERE email = $1', [legacyEmail])
   await db.end()
 }
-console.log('Auth API passed: signup, duplicate email and username, login, session revocation, fan denial, and persisted admin simulation.')
+console.log('Auth API passed: cookie-only issuance, duplicate checks, session revocation, admin MFA, code replay rejection, and persisted simulation.')

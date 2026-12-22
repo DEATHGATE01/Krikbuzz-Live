@@ -31,8 +31,9 @@ async function fixture(role) {
   )
   fixtureIds.push(id)
   await db.query(
-    `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + interval '5 minutes')`,
-    [createHash('sha256').update(token).digest('hex'), id],
+    `INSERT INTO sessions (token_hash, user_id, expires_at, admin_verified)
+     VALUES ($1, $2, NOW() + interval '5 minutes', $3)`,
+    [createHash('sha256').update(token).digest('hex'), id, role === 'admin'],
   )
   return token
 }

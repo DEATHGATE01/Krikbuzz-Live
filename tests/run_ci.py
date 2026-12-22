@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import secrets
 import socket
 import subprocess
 import sys
@@ -63,7 +64,7 @@ def main():
            'KRIKBUZZ_TEST_URL': base_url, 'KRIKBUZZ_TEST_LIVE': '1', 'KRIKBUZZ_TEST_CLIENTS': '50',
            'KRIKBUZZ_TEST_PWNED_FIXTURE': '1', 'KRIKBUZZ_TEST_PYTHON': sys.executable,
            'OPENROUTER_API_KEY': 'local-test-fixture', 'AI_COMMENTARY_ENABLED': '1',
-           'DATABASE_MIGRATION_URL': os.environ['DATABASE_URL']}
+           'DATABASE_MIGRATION_URL': os.environ['DATABASE_URL'], 'ADMIN_MFA_KEY': secrets.token_hex(32)}
     fixture_command = ('node', '--import', 'tsx', 'tests/database_fixture.mjs')
     fixture = json.loads(subprocess.check_output((*fixture_command, 'setup'), cwd=ROOT, text=True, timeout=30))
     # Keep fixture-owner credentials out of the application process.
