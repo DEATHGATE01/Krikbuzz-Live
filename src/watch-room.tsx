@@ -15,8 +15,12 @@ export function WatchRoomChat({ matchId, viewerId, visible, connected, liveMessa
 }) {
   const matchPath = `/api/matches/${matchId}`
   const path = `${matchPath}/rooms`
+  const selectionKey = `krikbuzz-watch-room:${matchId}:${viewerId}`
   const [rooms, setRooms] = useState<WatchRoom[]>([])
-  const [selected, setSelected] = useState<string>()
+  const [selected, setSelected] = useState(() => {
+    try { return sessionStorage.getItem(selectionKey) ?? undefined }
+    catch { return undefined }
+  })
   const [tab, setTab] = useState<'room' | 'public'>('room')
   const [incomingInvite, setIncomingInvite] = useState(() => watchInviteFromHash(window.location.hash))
   const [invite, setInvite] = useState<WatchRoomInvite>()
@@ -33,6 +37,11 @@ export function WatchRoomChat({ matchId, viewerId, visible, connected, liveMessa
   const room = rooms.find(({ id }) => id === selected) ?? rooms[0]
   const showingRoom = Boolean(room && tab === 'room')
   const inviteLink = invite ? new URL(`#watch-room=${invite.token}`, window.location.href.split('#')[0]).href : ''
+
+  useEffect(() => {
+    if (!room) return
+    try { sessionStorage.setItem(selectionKey, room.id) } catch { /* Room switching still works. */ }
+  }, [room, selectionKey])
 
   useEffect(() => {
     const update = () => setIncomingInvite(watchInviteFromHash(window.location.hash))
@@ -71,7 +80,7 @@ export function WatchRoomChat({ matchId, viewerId, visible, connected, liveMessa
     setCopied(false)
     try {
       const response = await fetch(`${path}${route}`, { method: 'POST', headers, body: body && JSON.stringify(body) })
-      const result: { room?: WatchRoom; invite?: WatchRoomInvite; error?: string } = await response.json()
+      const result: { room?: WatchRoom; invite?: WatchRoomInvite; error?: string } = await response.json().catch(() => ({}))
       if (!response.ok) throw Error(result.error ?? 'The watch room action failed. Try again.')
       if (result.room) activate(result.room)
       if (result.invite) setInvite(result.invite)
@@ -139,7 +148,8 @@ export function WatchRoomChat({ matchId, viewerId, visible, connected, liveMessa
       <label htmlFor="watch-room-invite">Invite link</label>
       <div><input ref={linkField} id="watch-room-invite" readOnly value={inviteLink} onClick={(event) => event.currentTarget.select()} />
         <button type="button" onClick={() => void copyInvite()}>Copy invite</button></div>
-      <p>{copied ? 'Invite copied.' : `Expires ${new Date(invite.expiresAt).toLocaleString()}.`}</p>
+      <div className="room-invite-status"><p>{copied ? 'Invite copied.' : `Expires ${new Date(invite.expiresAt).toLocaleString()}.`}</p>
+        <button type="button" onClick={() => setInvite(undefined)}>Hide invite link</button></div>
     </div>}
     {error && <p className="chat-error" role="alert">{error}</p>}
 

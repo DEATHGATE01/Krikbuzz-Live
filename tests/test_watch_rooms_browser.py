@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import datetime, timezone
 
@@ -45,6 +46,7 @@ def test_room_workflow(browser, base_url):
         page.route('**/api/matches/demo/rooms/join', join)
         page.route(f'**/api/matches/demo/rooms/{room_id}/chat', lambda route: chat(route, room_messages))
         page.route('**/api/matches/demo/chat', lambda route: chat(route, public_messages))
+        page.route_web_socket('**/ws?*', lambda _socket: None)
 
     fixture(host, 1, 'watch_host')
     fixture(guest, 2, 'watch_guest')
@@ -93,9 +95,55 @@ def test_room_workflow(browser, base_url):
     guest.close()
 
 
+def test_live_watch_rooms(browser, base_url, viewers):
+    pages = [browser.new_page(viewport={'width': width, 'height': 844}) for width in (390, 320, 1050)]
+    for page, viewer in zip(pages, viewers):
+        page.context.add_cookies([{'name': 'krikbuzz_session', 'value': viewer['token'],
+                                   'url': f'{base_url}/api/', 'httpOnly': True, 'sameSite': 'Strict'}])
+    host, relative, outsider = pages
+    host.goto(f'{base_url}/#match-chat', wait_until='domcontentloaded')
+    expect(host.get_by_role('button', name='Sign out')).to_be_visible()
+    host.get_by_role('button', name='New room').click()
+    host.get_by_role('textbox', name='Room name').fill('Watch-party family room')
+    host.get_by_role('button', name='Create room', exact=True).click()
+    invite = host.get_by_role('textbox', name='Invite link')
+    expect(invite).to_be_visible()
+    relative.goto(invite.input_value(), wait_until='domcontentloaded')
+    expect(relative.get_by_role('button', name='Sign out')).to_be_visible()
+    relative.get_by_role('button', name='Join watch room').click()
+    room_choice = relative.get_by_role('combobox', name='Watch room')
+    expect(room_choice.locator('option:checked')).to_have_text('Watch-party family room')
+    expect(relative.get_by_role('tab', name='Room chat')).to_have_attribute('aria-selected', 'true')
+    outsider.goto(f'{base_url}/#match-chat', wait_until='domcontentloaded')
+    expect(outsider.get_by_role('button', name='Sign out')).to_be_visible()
+    expect(outsider.get_by_role('tab', name='Room chat')).to_have_count(0)
+
+    room_message = 'I saved a seat for you in our private browser test.'
+    host.get_by_role('textbox', name='Message').fill(room_message)
+    host.get_by_role('button', name='Send to room').click()
+    expect(relative.get_by_role('log')).to_contain_text(room_message)
+    host.get_by_role('tab', name='Public chat').click()
+    expect(host.get_by_role('log')).not_to_contain_text(room_message)
+    public_message = 'Public browser test from the family room.'
+    host.get_by_role('textbox', name='Message').fill(public_message)
+    host.get_by_role('button', name='Send to public chat').click()
+    expect(outsider.get_by_role('log')).to_contain_text(public_message)
+    expect(outsider.get_by_role('log')).not_to_contain_text(room_message)
+    relative.reload(wait_until='domcontentloaded')
+    expect(relative.get_by_role('tab', name='Room chat')).to_have_attribute('aria-selected', 'true')
+    expect(room_choice.locator('option:checked')).to_have_text('Watch-party family room')
+    assert relative.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    for page in pages:
+        page.close()
+
+
 if __name__ == '__main__':
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        test_room_workflow(browser, os.environ.get('KRIKBUZZ_TEST_URL', 'http://127.0.0.1:3001'))
+        url = os.environ.get('KRIKBUZZ_TEST_URL', 'http://127.0.0.1:3001')
+        test_room_workflow(browser, url)
+        fixtures = os.environ.get('KRIKBUZZ_WATCH_FIXTURES')
+        if fixtures:
+            test_live_watch_rooms(browser, url, json.loads(fixtures))
         browser.close()
     print('Watch room browser checks passed for invitations, both audiences, drafts, and unread counts.')

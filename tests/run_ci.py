@@ -27,6 +27,7 @@ REGRESSION = (
     (sys.executable, 'tests/test_predictions_browser.py'),
     (sys.executable, 'tests/test_auth_browser.py'),
     ('node', 'tests/test_chat_api.mjs'),
+    ('node', 'tests/test_watch_rooms_api.mjs'),
     ('node', 'tests/test_live_match.mjs'),
     (sys.executable, 'tests/test_match_preview.py'),
 )

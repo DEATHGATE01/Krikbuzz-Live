@@ -253,6 +253,8 @@ h1 span { color: #b8baf0; font-size: .64em; letter-spacing: -.04em; }
 .room-form input { flex: 1 1 0; }
 .room-form button { flex: 0 0 auto; }
 .room-form p { margin-top: 4px; color: var(--muted); font-size: .8rem; }
+.room-invite-status { justify-content: space-between; align-items: center; }
+.room-invite-status button { min-height: 36px; }
 .room-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 11px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); }
 .room-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; padding-inline: 4px; border-color: transparent; background: transparent; }
 .room-tabs button[aria-selected='true'] { color: var(--accent); background: var(--surface); border-color: var(--line); }

@@ -14,6 +14,7 @@ import { completedCommentary, startCommentaryWorker } from './commentary'
 import { initializeCrowd } from './crowd'
 import { initializePredictions, predictionRoutes, settleOver } from './predictions'
 import { replayRoutes } from './replay'
+import { initializeWatchRooms, watchRoomRoutes } from './watch-rooms'
 
 const matchId = 'demo'
 const port = Number(process.env.PORT ?? 3001)
@@ -103,6 +104,7 @@ app.use(`/api/matches/${matchId}`, chatRoutes({
 }))
 app.use(`/api/matches/${matchId}`, askRoutes(loadCurrentBalls))
 app.use(`/api/matches/${matchId}`, replayRoutes(pool, matchId))
+app.use(`/api/matches/${matchId}`, watchRoomRoutes({ pool, matchId, findUser: auth.findUser, permitsWrite: auth.permitsWrite }))
 app.use(`/api/matches/${matchId}`, (request, response, next) => crowd.router(request, response, next))
 app.use('/api', (_request, response) => response.status(404).json({ error: 'Route not found.' }))
 app.use(express.static(resolve('dist')))
@@ -213,6 +215,7 @@ await pool.query(`
 `)
 await initializePredictions(pool)
 await initializeChat(pool)
+await initializeWatchRooms(pool)
 
 const latest = await pool.query<{ seq: number }>('SELECT COALESCE(MAX(seq), 0) AS seq FROM balls WHERE match_id = $1', [matchId])
 let seq = latest.rows[0].seq

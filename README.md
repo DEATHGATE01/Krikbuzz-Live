@@ -66,6 +66,12 @@ Set `OPENROUTER_API_KEY` in the server environment or local `.env` to enable mes
 
 `GET /api/matches/demo/chat` returns the latest 50 messages. `POST /api/matches/demo/chat` takes `{ text }` and returns `422` for blocked content, `429` when a fan submits more than five messages in ten seconds, and `503` if moderation is unavailable. Match clients can subscribe to chat events with `chat=1` on the existing WebSocket. The release runner tests chat delivery in two browsers while the match is live, using an isolated moderation fixture in CI.
 
+## Invite-only watch rooms
+
+Open **Chat** and choose **Create watch room**. The host can share an invite link that expires after 24 hours. Recipients sign in and choose **Join watch room**. Room membership remains available after the invite expires.
+
+Room members can switch between **Room chat** and **Public chat** while following the match. The composer identifies the audience, and the two tabs track their own drafts and unread counts. Room messages are moderated and available through member-only history and refresh requests. Public chat keeps its existing live WebSocket delivery.
+
 ## Ask the match
 
 New deliveries persist the striker, batter runs, and extras alongside team totals. `POST /api/matches/demo/ask` takes `{ question }` and returns `{ answer }`. It supports the current innings’ top scorer, score, run rate, and extras. OpenRouter classifies the question into a supported category. The server calculates every figure from PostgreSQL and reports when older deliveries lack batter attribution. The model does not see the stored data or write the answer. Unsupported questions get a scope message. Use the same `OPENROUTER_API_KEY` as fan chat.

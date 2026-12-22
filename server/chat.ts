@@ -1,4 +1,4 @@
-import { Router, json, type Request } from 'express'
+import { Router, json, type Request, type Response } from 'express'
 import type { Pool } from 'pg'
 import { chatHistoryLimit, maxChatLength, type ChatEvent, type ChatMessage } from '../src/chat-types'
 import { isBlockedChat } from './chat-moderation'
@@ -20,6 +20,40 @@ export async function initializeChat(pool: Pool) {
       PRIMARY KEY (match_id, user_id)
     );
   `)
+}
+
+export async function moderatedChatText(pool: Pool, matchId: string, userId: number, value: unknown, response: Response) {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (!text || [...text].length > maxChatLength || text.includes('\0')) {
+    response.status(400).json({ error: `Enter a message of 1–${maxChatLength} characters.` })
+    return null
+  }
+
+  const attempt = await pool.query(
+    `INSERT INTO chat_attempts (match_id, user_id, attempts) VALUES ($1, $2, ARRAY[statement_timestamp()])
+     ON CONFLICT (match_id, user_id) DO UPDATE SET attempts = array_append(
+       ARRAY(SELECT ts FROM unnest(chat_attempts.attempts) ts WHERE ts > statement_timestamp() - interval '10 seconds'),
+       statement_timestamp()
+     ) WHERE (SELECT count(*) FROM unnest(chat_attempts.attempts) ts WHERE ts > statement_timestamp() - interval '10 seconds') < 5
+     RETURNING user_id`, [matchId, userId],
+  )
+  if (!attempt.rowCount) {
+    response.set('Retry-After', '10').status(429).json({ error: 'You’re sending messages too quickly. Try again shortly.' })
+    return null
+  }
+
+  let blocked: boolean
+  try {
+    blocked = await isBlockedChat(text)
+  } catch {
+    response.status(503).json({ error: 'Chat moderation is temporarily unavailable. Try again shortly.' })
+    return null
+  }
+  if (blocked) {
+    response.status(422).json({ error: 'This message was blocked by chat moderation.' })
+    return null
+  }
+  return text
 }
 
 export function chatRoutes({ pool, matchId, findUser, permitsWrite, publish }: {
@@ -49,36 +83,8 @@ export function chatRoutes({ pool, matchId, findUser, permitsWrite, publish }: {
     const user = await findUser(request)
     if (!user) { response.status(401).json({ error: 'Log in to join the chat.' }); return }
     if (!permitsWrite(request)) { response.status(403).json({ error: 'The request could not be verified.' }); return }
-    const text = typeof request.body?.text === 'string' ? request.body.text.trim() : ''
-    if (!text || [...text].length > maxChatLength || text.includes('\0')) {
-      response.status(400).json({ error: `Enter a message of 1–${maxChatLength} characters.` })
-      return
-    }
-
-    const attempt = await pool.query(
-      `INSERT INTO chat_attempts (match_id, user_id, attempts) VALUES ($1, $2, ARRAY[statement_timestamp()])
-       ON CONFLICT (match_id, user_id) DO UPDATE SET attempts = array_append(
-         ARRAY(SELECT ts FROM unnest(chat_attempts.attempts) ts WHERE ts > statement_timestamp() - interval '10 seconds'),
-         statement_timestamp()
-       ) WHERE (SELECT count(*) FROM unnest(chat_attempts.attempts) ts WHERE ts > statement_timestamp() - interval '10 seconds') < 5
-       RETURNING user_id`, [matchId, user.id],
-    )
-    if (!attempt.rowCount) {
-      response.set('Retry-After', '10').status(429).json({ error: 'You’re sending messages too quickly. Try again shortly.' })
-      return
-    }
-
-    let blocked: boolean
-    try {
-      blocked = await isBlockedChat(text)
-    } catch {
-      response.status(503).json({ error: 'Chat moderation is temporarily unavailable. Try again shortly.' })
-      return
-    }
-    if (blocked) {
-      response.status(422).json({ error: 'This message was blocked by chat moderation.' })
-      return
-    }
+    const text = await moderatedChatText(pool, matchId, user.id, request.body?.text, response)
+    if (text === null) return
 
     const saved = await pool.query<{ id: number; text: string; createdAt: Date }>(
       'INSERT INTO chat_messages (match_id, user_id, text) VALUES ($1, $2, $3) RETURNING id, text, created_at AS "createdAt"',
