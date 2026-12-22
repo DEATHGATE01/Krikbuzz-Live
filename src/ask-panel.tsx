@@ -1,40 +1,52 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { maxMatchQuestionLength } from './match-question'
 
 const suggestedQuestions = [
-  { label: 'Top scorer', question: 'Who is the top scorer?' },
-  { label: 'Run rate', question: 'What is the run rate?' },
+  'Who is the top scorer?',
+  'What is the run rate?',
 ]
+const unavailable = 'The match answer is unavailable. Try again.'
+
+type Reply = { question: string } & (
+  { status: 'pending' } | { status: 'answered'; answer: string } | { status: 'failed'; error: string }
+)
 
 export function AskMatch({ matchId }: { matchId: string }) {
   const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState('')
-  const [error, setError] = useState('')
-  const [pending, setPending] = useState(false)
-  const questionField = useRef<HTMLTextAreaElement>(null)
-  const text = question.trim()
-  const length = [...text].length
+  const [reply, setReply] = useState<Reply>()
+  const activeRequest = useRef<AbortController | null>(null)
+  const pending = reply?.status === 'pending'
+  const length = [...question.trim()].length
 
-  async function ask(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!text || length > maxMatchQuestionLength || pending) return
-    setPending(true)
-    setError('')
-    setAnswer('')
+  useEffect(() => () => activeRequest.current?.abort(), [])
+
+  async function ask(value: string) {
+    const text = value.trim()
+    if (!text || [...text].length > maxMatchQuestionLength || activeRequest.current) return
+    const request = new AbortController()
+    activeRequest.current = request
+    setReply({ question: text, status: 'pending' })
     try {
       const response = await fetch(`/api/matches/${matchId}/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: text }),
+        signal: request.signal,
       })
       const data = await response.json()
-      if (response.ok && typeof data.answer === 'string') setAnswer(data.answer)
-      else setError(typeof data.error === 'string' ? data.error : 'The match answer is unavailable. Try again.')
+      if (request.signal.aborted) return
+      if (response.ok && typeof data.answer === 'string') setReply({ question: text, status: 'answered', answer: data.answer })
+      else setReply({ question: text, status: 'failed', error: typeof data.error === 'string' ? data.error : unavailable })
     } catch {
-      setError('The match answer is unavailable. Try again.')
+      if (!request.signal.aborted) setReply({ question: text, status: 'failed', error: unavailable })
     } finally {
-      setPending(false)
+      activeRequest.current = null
     }
+  }
+
+  function submitQuestion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void ask(question)
   }
 
   return (
@@ -42,23 +54,27 @@ export function AskMatch({ matchId }: { matchId: string }) {
       <h2 id="ask-title">Ask the match</h2>
       <p>Ask about the current innings.</p>
       <div className="ask-suggestions" role="group" aria-label="Suggested match questions">
-        {suggestedQuestions.map(({ label, question }) => <button key={question} type="button" disabled={pending} onClick={() => {
-          setQuestion(question)
-          questionField.current?.focus()
-        }}>{label}</button>)}
+        {suggestedQuestions.map((suggestion) => <button key={suggestion} type="button" aria-disabled={pending} onClick={() => void ask(suggestion)}>{suggestion}</button>)}
       </div>
-      <form onSubmit={(event) => void ask(event)}>
+      <form onSubmit={submitQuestion}>
         <label htmlFor="match-question">Your question</label>
         <div className="question-composer">
-          <textarea ref={questionField} id="match-question" rows={2} value={question} onChange={(event) => setQuestion(event.target.value)} disabled={pending} aria-describedby="match-question-length" />
+          <textarea id="match-question" rows={2} value={question} onChange={(event) => setQuestion(event.target.value)} aria-describedby="match-question-length" />
           <div className="chat-compose-footer">
             <span id="match-question-length">{length}/{maxMatchQuestionLength}</span>
-            <button className="primary" type="submit" disabled={!text || length > maxMatchQuestionLength || pending}>{pending ? 'Checking match data…' : 'Ask'}</button>
+            <button className="primary" type="submit" disabled={!length || length > maxMatchQuestionLength || pending}>Ask</button>
           </div>
         </div>
       </form>
-      {error && <p className="chat-error" role="alert">{error}</p>}
-      {answer && <p className="match-answer" role="status">{answer}</p>}
+      {reply && <div className="ask-result">
+        <p className="asked-question">{reply.question}</p>
+        {reply.status === 'pending' && <p className="ask-pending" role="status">Checking match data…</p>}
+        {reply.status === 'failed' && <>
+          <p className="chat-error" role="alert">{reply.error}</p>
+          <button type="button" onClick={() => void ask(reply.question)}>Retry question</button>
+        </>}
+        {reply.status === 'answered' && <p className="match-answer" role="status">{reply.answer}</p>}
+      </div>}
     </section>
   )
 }
