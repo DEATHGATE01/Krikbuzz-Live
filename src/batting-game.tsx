@@ -35,8 +35,11 @@ export function BattingGame({ visible }: { visible: boolean }) {
   const [balls, setBalls] = useState(0)
   const [phase, setPhase] = useState<'select' | 'ready' | 'bowling' | 'swing' | 'passed' | 'complete'>('select')
   const [last, setLast] = useState('')
+  const [shot, setShot] = useState<{ runs: number; swung: boolean }>()
   const launchTime = useRef<number | null>(null)
   const timers = useRef<number[]>([])
+  const field = useRef<HTMLButtonElement>(null)
+  const nextRound = useRef<HTMLButtonElement>(null)
   const opponent = side === 'Mumbai' ? 'Bengaluru' : 'Mumbai'
   const inFlight = phase === 'bowling' || phase === 'swing' || phase === 'passed'
 
@@ -59,14 +62,21 @@ export function BattingGame({ visible }: { visible: boolean }) {
     try { localStorage.setItem(storageKey, JSON.stringify(totals)) } catch { /* The current game still works. */ }
   }, [totals])
 
+  useEffect(() => {
+    if (!visible) return
+    if (phase === 'ready' && balls === 0) field.current?.focus({ preventScroll: true })
+    if (phase === 'complete') nextRound.current?.focus({ preventScroll: true })
+  }, [balls, phase, visible])
+
   function start() {
     setRound(emptyScores)
     setBalls(0)
     setLast('')
+    setShot(undefined)
     setPhase('ready')
   }
 
-  function finishDelivery(runs: number) {
+  function finishDelivery(runs: number, swung = false) {
     if (launchTime.current === null) return
     clearTimers()
     const opponentRuns = [0, 1, 1, 2, 4, 6][Math.floor(Math.random() * 6)]
@@ -74,6 +84,7 @@ export function BattingGame({ visible }: { visible: boolean }) {
     setRound(next)
     setBalls(balls + 1)
     setLast(`You scored ${runs}. ${opponent} scored ${opponentRuns}.`)
+    setShot({ runs, swung })
     if (balls + 1 === deliveriesPerRound) {
       setTotals((previous) => ({ Mumbai: previous.Mumbai + next.Mumbai, Bengaluru: previous.Bengaluru + next.Bengaluru }))
       setPhase('complete')
@@ -83,10 +94,11 @@ export function BattingGame({ visible }: { visible: boolean }) {
   function play() {
     const started = launchTime.current
     if (started !== null) {
-      finishDelivery(shotRuns(performance.now() - started))
+      finishDelivery(shotRuns(performance.now() - started), true)
       return
     }
     launchTime.current = performance.now()
+    setShot(undefined)
     setPhase('bowling')
     timers.current = [
       window.setTimeout(() => setPhase('swing'), contactTime - 150),
@@ -101,17 +113,35 @@ export function BattingGame({ visible }: { visible: boolean }) {
 
   return <section className="activity-section batting-game" id="match-play" tabIndex={-1} aria-labelledby="batting-title">
     <div className="activity-heading"><h2 id="batting-title">Batting challenge</h2><span className="prediction-over">{balls}/{deliveriesPerRound} balls</span></div>
-    <p>Bat for one over. Swing as the ball reaches the crease. Both teams’ runs count toward their totals after each completed over on this device.</p>
-    <div className="game-scores">
-      {sides.map((team) => <div key={team}><strong>{team}</strong><b>{round[team]}</b><small>Total {totals[team]}</small></div>)}
+    <p>Time your shot as the ball reaches the crease. Both team totals carry over on this device.</p>
+    <div className="game-stage" data-phase={phase}>
+      <div className="game-art" aria-hidden="true">
+        <span className="game-far-wicket" />
+        <span className="game-crease" />
+        <span className="game-stumps" />
+        <span key={`bat-${balls}`} className={`game-bat${shot?.swung ? ' game-bat-hit' : ''}`} />
+        {inFlight && <span className="game-delivery" />}
+        {shot?.runs ? <span key={`shot-${balls}`} className="game-shot" /> : null}
+      </div>
+      <div className="game-message" role="status">
+        {status && <span>{status}</span>}
+      </div>
+      {phase === 'select' ? <div className="game-menu">
+        <fieldset className="game-teams">
+          <legend>Choose your team</legend>
+          {sides.map((team) => <label key={team}><input type="radio" name="batting-side" checked={side === team} onChange={() => setSide(team)} /> {team}</label>)}
+        </fieldset>
+        <button className="primary" type="button" onClick={start}>Start batting</button>
+      </div> : phase === 'complete' ? <div className="game-menu">
+        <button ref={nextRound} className="primary" type="button" onClick={() => setPhase('select')}>Play another over</button>
+      </div> : <button ref={field} className="game-field" type="button" aria-label={inFlight ? 'Swing' : 'Face next ball'} onClick={play}>
+        <span>{inFlight ? 'Tap to swing' : 'Face next ball'}</span>
+      </button>}
+      <div className="game-scores" role="group" aria-label="Team scores">
+        {sides.map((team) => <div key={team} className={team === side ? 'game-own-team' : undefined}>
+          <strong>{team}</strong><b>{round[team]}</b><small>Total {totals[team]}</small>
+        </div>)}
+      </div>
     </div>
-    {phase === 'select' ? <fieldset className="game-teams">
-      <legend>Choose your team</legend>
-      {sides.map((team) => <label key={team}><input type="radio" name="batting-side" checked={side === team} onChange={() => setSide(team)} /> {team}</label>)}
-    </fieldset> : phase !== 'complete' && <div className={`game-pitch${inFlight ? ' in-flight' : ''}`} aria-hidden="true"><span className="game-crease" /><span className="game-ball" /></div>}
-    <p className="game-status" role="status">{status}</p>
-    {phase === 'select' ? <button className="primary" type="button" onClick={start}>Start batting</button>
-      : phase === 'complete' ? <button className="primary" type="button" onClick={() => setPhase('select')}>Play another over</button>
-        : <button className="primary" type="button" onClick={play}>{inFlight ? 'Swing' : 'Face next ball'}</button>}
   </section>
 }

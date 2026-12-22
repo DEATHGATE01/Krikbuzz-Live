@@ -92,7 +92,7 @@ function focusMatchSection(section: MatchSection) {
   if (!target) return
   target.focus({ preventScroll: true })
   const { top } = target.getBoundingClientRect()
-  if (window.matchMedia('(max-width: 730px)').matches || top < 70 || top > window.innerHeight - 110) {
+  if (section === 'match-play' || window.matchMedia('(max-width: 730px)').matches || top < 70 || top > window.innerHeight - 110) {
     target.scrollIntoView({ block: 'start' })
   }
 }
@@ -111,8 +111,8 @@ function LiveMatch({ onReplay, onCatchUp }: { onReplay: () => void; onCatchUp: (
   const activeActivity = !section || section === 'match-feed' ? 'match-predictions' : section
 
   useLayoutEffect(() => {
-    if (!document.hidden) watchedBalls.current = balls
-  }, [balls])
+    if (!document.hidden && section !== 'match-play') watchedBalls.current = balls
+  }, [balls, section])
 
   useEffect(() => {
     const updateSection = () => setSection(matchSectionFromHash())
@@ -280,13 +280,14 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, onR
   const batting = innings % 2 === 1 ? home : away
   const currentOver = score.timeline.at(-1)?.over
   const overDeliveries = score.timeline.filter((ball) => ball.over === currentOver)
+  const gameActive = section === 'match-play'
 
   return (
     <>
       <SiteHeader>{header ?? <a className="preview-label" href="/">Live match</a>}</SiteHeader>
 
       <main className="page">
-        <section className="scoreboard" aria-labelledby="scoreboard-title">
+        <section className="scoreboard" aria-labelledby="scoreboard-title" hidden={gameActive}>
           <div className="match-heading">
             <div>
               <p className="match-format">T20 demo match</p>
@@ -319,7 +320,7 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, onR
           </div>
         </section>
 
-        {crowd}
+        {!gameActive && crowd}
         {section && <nav className="match-nav" aria-label="Match sections">
           {matchSections.map(({ id, label }) => <a key={id} href={`#${id}`} aria-current={section === id ? 'location' : undefined} onClick={(event) => {
             if (onNavigate && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
@@ -329,7 +330,7 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, onR
           }}>{label}</a>)}
         </nav>}
 
-        <div className={`columns ${children ? '' : 'single-column'}`}>
+        <div className={`columns ${children ? '' : 'single-column'}${gameActive ? ' game-columns' : ''}`}>
           <section className="feed panel" id="match-feed" tabIndex={-1} aria-labelledby="feed-title">
             <div className="panel-heading">
               <h2 id="feed-title">Ball by ball</h2>
