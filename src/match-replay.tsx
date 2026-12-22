@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { scoreMatch, type Ball } from './match'
-import type { ReplayPage, ReplayWindow } from './replay-types'
+import type { LiveScore, ReplayPage, ReplayWindow } from './replay-types'
 import { SiteHeader } from './site-header'
 
 const checkpointKey = 'krikbuzz-demo-replay-checkpoint'
@@ -18,6 +18,52 @@ function savedReplay(catchUp?: CatchUp): ReplayRequest {
     }
   } catch { /* A fresh replay works without browser storage. */ }
   return catchUp ? { seen: catchUp.seen } : {}
+}
+
+function LiveScoreReveal() {
+  const [revealed, setRevealed] = useState(false)
+  const [score, setScore] = useState<LiveScore>()
+  const [error, setError] = useState(false)
+
+  useEffect(() => {
+    if (!revealed) return
+    const controller = new AbortController()
+    let timer: number | undefined
+    async function load() {
+      try {
+        const response = await fetch('/api/matches/demo/live-score', { signal: controller.signal })
+        if (!response.ok) throw new Error('Score unavailable')
+        const current: LiveScore = await response.json()
+        if (controller.signal.aborted) return
+        setScore(current)
+        setError(false)
+      } catch {
+        if (!controller.signal.aborted) setError(true)
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(() => void load(), 3000)
+      }
+    }
+    void load()
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [revealed])
+
+  function toggle() {
+    setScore(undefined)
+    setError(false)
+    setRevealed(!revealed)
+  }
+
+  return <div className="live-score-reveal">
+    <button type="button" onClick={toggle} aria-expanded={revealed} aria-controls="revealed-live-score">{revealed ? 'Hide live score' : 'Reveal live score'}</button>
+    <div id="revealed-live-score" hidden={!revealed}>
+      {revealed && <div className="replay-scorecard live-scorecard" role="group" aria-label="Live score">
+        <strong>Live score</strong>
+        {score && <><span>{score.innings % 2 === 1 ? 'Mumbai' : 'Bengaluru'} batting</span>
+          <p className="replay-score">{score.runs}/{score.wickets} <span>after {score.overs} overs</span></p></>}
+        {error ? <p>Score unavailable. Retrying…</p> : !score && <p>Loading live score…</p>}
+      </div>}
+    </div>
+  </div>
 }
 
 export function MatchReplay({ catchUp, onExit }: { catchUp?: CatchUp; onExit: () => void }) {
@@ -119,11 +165,11 @@ export function MatchReplay({ catchUp, onExit }: { catchUp?: CatchUp; onExit: ()
   const innings = watched.at(-1)?.innings
   const current = scoreMatch(watched.filter((ball) => ball.innings === innings))
   const playbackStatus = !page ? catchUp ? 'Waiting to reconnect…' : failedRequest ? 'Replay could not be loaded.' : 'Preparing the replay…'
-    : failedRequest ? 'Replay could not be loaded.' : page.finished ? 'You’ve reached the end of this replay.'
+    : failedRequest ? 'Replay could not be loaded.' : page.finished ? catchUp ? 'You’re caught up to this point.' : 'You’ve reached the end of this replay.'
     : page.balls.length ? `${page.balls.length} ${page.balls.length === 1 ? 'delivery' : 'deliveries'} watched` : 'Ready for the first ball.'
 
   return <>
-    <SiteHeader><button type="button" onClick={onExit}>Reveal live score</button></SiteHeader>
+    <SiteHeader><button type="button" onClick={onExit}>Go live</button></SiteHeader>
     <main className="page replay-page">
       <section className="replay-intro" aria-labelledby="replay-title">
         <p className="replay-label">{catchUp ? 'Catch up after a disconnect' : 'Spoiler-free replay'}</p>
@@ -150,6 +196,10 @@ export function MatchReplay({ catchUp, onExit }: { catchUp?: CatchUp; onExit: ()
             <button type="button" disabled={Boolean(request) || page.balls.length === 0} onClick={() => restart(false)}>Restart replay</button>
             {page.finished && <button type="button" onClick={() => restart(true)}>Start a new replay</button>}
           </div>}
+          {catchUp && page?.finished && cursor !== undefined && !failedRequest && <div className="button-row">
+            <button type="button" disabled={Boolean(request)} onClick={() => setRequest({ seen: cursor })}>Check for newer deliveries</button>
+          </div>}
+          <LiveScoreReveal />
         </section>
         <section className="panel replay-feed" aria-labelledby="replay-feed-title">
           <div className="panel-heading"><h2 id="replay-feed-title">Replay deliveries</h2></div>

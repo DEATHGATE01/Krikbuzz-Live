@@ -211,6 +211,9 @@ h1 span { color: #b8baf0; font-size: .64em; letter-spacing: -.04em; }
 .replay-scorecard > span { color: var(--muted); font-weight: 600; }
 .replay-controls .replay-score { color: var(--ink); font: 700 2rem/1.15 var(--display-font); }
 .replay-score span { color: var(--muted); font: 600 .95rem/1.2 'Source Sans 3', system-ui, sans-serif; }
+.live-score-reveal { margin-top: 13px; }
+.live-scorecard { background: var(--canvas); }
+.live-scorecard > strong { display: block; }
 .feed h2 { font: 700 1.35rem/1.1 var(--display-font); letter-spacing: -.045em; }
 .deliveries { margin: 0; padding: 0 19px; list-style: none; }
 .live-deliveries { max-height: 33rem; overflow: auto; }

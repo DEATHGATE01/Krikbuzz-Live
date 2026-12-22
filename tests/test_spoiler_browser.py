@@ -57,7 +57,7 @@ def test_spoiler_mode(browser, base_url):
     expect(reopened.get_by_role('status')).to_have_text('You’ve reached the end of this replay.')
     reopened.get_by_role('button', name='Restart replay').click()
     expect(resumed.get_by_role('listitem')).to_have_count(0)
-    reopened.get_by_role('button', name='Reveal live score').click()
+    reopened.get_by_role('button', name='Go live').click()
     expect(reopened.get_by_role('region', name='Scoreboard')).to_be_visible()
     expect(reopened.get_by_role('button', name='Spoiler-free replay')).to_be_focused()
     expect(page.get_by_role('region', name='Scoreboard')).to_have_count(0)
@@ -74,6 +74,7 @@ def test_reconnect_catch_up(browser, base_url):
              {**first, 'seq': 4, 'runs': 0, 'label': 'W', 'wicket': True, 'commentary': 'The live wicket.'}]
     sockets = []
     live_requests = []
+    score_requests = []
     checkpoints = []
     connection_available = False
 
@@ -93,8 +94,13 @@ def test_reconnect_catch_up(browser, base_url):
         route.fulfill(json={'window': {'start': 1, 'end': 4},
                             'balls': [ball for ball in balls if after < ball['seq'] <= through], 'finished': through >= 4})
 
+    def live_snapshot(route):
+        score_requests.append(route.request.url)
+        route.fulfill(json={'runs': 12, 'wickets': 1, 'innings': 1, 'overs': '0.4'})
+
     page.route('**/api/matches/demo/balls?since=0', live_history)
     page.route('**/api/matches/demo/replay?*', replay)
+    page.route('**/api/matches/demo/live-score', live_snapshot)
     page.route_web_socket(re.compile(r'/ws\?'), sockets.append)
     page.goto(base_url, wait_until='domcontentloaded')
     live_score = page.get_by_role('region', name='Scoreboard')
@@ -115,7 +121,14 @@ def test_reconnect_catch_up(browser, base_url):
     page.reload(wait_until='domcontentloaded')
     expect(page.locator('.replay-score')).to_have_text('12/0 after 0.3 overs')
     expect(live_score).to_have_count(0)
+    assert not score_requests
     page.get_by_role('button', name='Reveal live score').click()
+    expect(page.get_by_role('group', name='Live score')).to_contain_text('12/1')
+    expect(page.get_by_role('group', name='Replay score')).to_contain_text('12/0')
+    expect(live_score).to_have_count(0)
+    page.get_by_role('button', name='Hide live score').click()
+    expect(page.get_by_role('group', name='Live score')).to_have_count(0)
+    page.get_by_role('button', name='Go live').click()
     expect(live_score).to_contain_text('12/1')
     page.close()
 
