@@ -281,12 +281,36 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, onR
   const currentOver = score.timeline.at(-1)?.over
   const overDeliveries = score.timeline.filter((ball) => ball.over === currentOver)
   const gameActive = section === 'match-play'
+  const chatActive = section === 'match-chat'
+  const matchPage = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const page = matchPage.current
+    const viewport = window.visualViewport
+    if (!chatActive || !page || !viewport) return
+
+    const fitChatViewport = () => {
+      const unzoomed = viewport.scale === 1
+      page.style.setProperty('--chat-viewport-top', unzoomed ? `${Math.max(0, viewport.offsetTop)}px` : '0px')
+      page.style.setProperty('--chat-viewport-height', unzoomed ? `${viewport.height}px` : '100dvh')
+    }
+
+    fitChatViewport()
+    viewport.addEventListener('resize', fitChatViewport)
+    viewport.addEventListener('scroll', fitChatViewport)
+    return () => {
+      viewport.removeEventListener('resize', fitChatViewport)
+      viewport.removeEventListener('scroll', fitChatViewport)
+      page.style.removeProperty('--chat-viewport-top')
+      page.style.removeProperty('--chat-viewport-height')
+    }
+  }, [chatActive])
 
   return (
     <>
       <SiteHeader>{header ?? <a className="preview-label" href="/">Live match</a>}</SiteHeader>
 
-      <main className="page">
+      <main ref={matchPage} className={`page${chatActive ? ' match-with-chat' : ''}`}>
         <section className="scoreboard" aria-labelledby="scoreboard-title" hidden={gameActive}>
           <div className="match-heading">
             <div>
@@ -321,14 +345,23 @@ function MatchCentre({ match, balls, connected, status, section, onNavigate, onR
         </section>
 
         {!gameActive && crowd}
-        {section && <nav className="match-nav" aria-label="Match sections">
-          {matchSections.map(({ id, label }) => <a key={id} href={`#${id}`} aria-current={section === id ? 'location' : undefined} onClick={(event) => {
-            if (onNavigate && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-              event.preventDefault()
-              onNavigate(id)
-            }
-          }}>{label}</a>)}
-        </nav>}
+        {section && <div className="match-toolbar">
+          <nav className="match-nav" aria-label="Match sections">
+            {matchSections.map(({ id, label }) => <a key={id} href={`#${id}`} aria-current={section === id ? 'location' : undefined} onClick={(event) => {
+              if (onNavigate && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                event.preventDefault()
+                onNavigate(id)
+              }
+            }}>{label}</a>)}
+          </nav>
+          {chatActive && <div className="chat-score-strip" role="group" aria-label="Live score while chatting">
+            {balls.length > 0 ? <>
+              <span>{batting} batting</span>
+              <strong>{score.runs}/{score.wickets}</strong>
+              <span>{score.overs} overs</span>
+            </> : <span>Waiting for the score…</span>}
+          </div>}
+        </div>}
 
         <div className={`columns ${children ? '' : 'single-column'}${gameActive ? ' game-columns' : ''}`}>
           <section className="feed panel" id="match-feed" tabIndex={-1} aria-labelledby="feed-title">
