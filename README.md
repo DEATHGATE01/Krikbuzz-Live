@@ -138,6 +138,18 @@ Set `AI_COMMENTARY_ENABLED=1` and `OPENROUTER_API_KEY` on the server to turn on 
 
 Completed lines appear in REST replay and are also sent on reconnect for balls the browser already saw in the current innings. The worker retries temporary failures, and the original delivery description stays available if the model fails. Continuous commentary is off by default. CI enables it with a simulated provider response that delays the commentary while the score continues to advance.
 
+## Rehearse database recovery
+
+Use a source database populated with synthetic data and a fresh destination database on a separate PostgreSQL instance. The example service names refer to libpq connection profiles for those two databases. Keep real archives in restricted storage and keep database credentials and the existing `ADMIN_MFA_KEY` in your secret store.
+
+```powershell
+pg_dump --format=custom --dbname='service=krikbuzz-rehearsal-source' --file=krikbuzz-rehearsal.dump
+Get-FileHash -Algorithm SHA256 krikbuzz-rehearsal.dump
+pg_restore --single-transaction --exit-on-error --no-owner --no-privileges --dbname='service=krikbuzz-rehearsal-target' krikbuzz-rehearsal.dump
+```
+
+Point `DATABASE_MIGRATION_URL` at the restored database owner. Provision a separate restricted runtime role on the destination, then run `npm run db:migrate` to reapply its grants. Point a separate app instance at that role and test login, room membership and messages, the prediction leaderboard, and replay. Record the archive checksum and compare source and restored data before testing new writes. This drill tests a logical restore. Managed backup scheduling and point-in-time recovery have their own checks. [PostgreSQL logical backups](https://www.postgresql.org/docs/18/backup-dump.html)
+
 ## Release checks and fan load tests
 
 Set `DATABASE_URL` in the test terminal to the owner of a dedicated local PostgreSQL database whose name ends in `_test`. The owner needs permission to create the temporary restricted login that the test server will use. Then run:
