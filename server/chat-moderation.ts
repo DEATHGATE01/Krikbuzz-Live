@@ -5,8 +5,12 @@ const policy = [
   'Set the boolean value to true only for blocked content. Set it to false for an allowed message.',
 ].join(' ')
 
-export async function isBlockedChat(text: string) {
-  const blocked = await classifyWithOpenRouter({ name: 'chat_moderation', policy, input: { message: text }, valueSchema: { type: 'boolean' } })
+export async function isBlockedChat(text: string, audience: 'public' | 'room') {
+  const privateRoom = audience === 'room'
+  const blocked = await classifyWithOpenRouter({
+    name: privateRoom ? 'room_chat_moderation' : 'chat_moderation',
+    policy, input: { message: text }, valueSchema: { type: 'boolean' }, privateRoom,
+  })
   if (typeof blocked !== 'boolean') throw Error('Invalid chat moderation decision')
   return blocked
 }

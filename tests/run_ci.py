@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REGRESSION = (
     (sys.executable, 'tests/test_security_headers.py'),
     ('node', '--import', 'tsx', 'tests/test_live_socket_limits.mjs'),
+    ('node', '--import', 'tsx', 'tests/test_private_moderation.mjs'),
     ('node', '--import', 'tsx', 'tests/test_password_policy.mjs'),
     ('node', '--import', 'tsx', 'tests/test_batting.mjs'),
     ('node', 'tests/test_commentary_api.mjs'),
@@ -68,6 +69,7 @@ def main():
            'KRIKBUZZ_TEST_URL': base_url, 'KRIKBUZZ_TEST_LIVE': '1', 'KRIKBUZZ_TEST_CLIENTS': '50',
            'KRIKBUZZ_TEST_PWNED_FIXTURE': '1', 'KRIKBUZZ_TEST_PYTHON': sys.executable,
            'OPENROUTER_API_KEY': 'local-test-fixture', 'AI_COMMENTARY_ENABLED': '1',
+           'PRIVATE_ROOM_MODERATION_VERIFIED': '1',
            'DATABASE_MIGRATION_URL': os.environ['DATABASE_URL'], 'ADMIN_MFA_KEY': secrets.token_hex(32),
            'KRIKBUZZ_TEST_MAIL': outbox.name, 'SIGNUP_SMTP_URL': 'smtps://signup-fixture.invalid:465',
            'SIGNUP_FROM_EMAIL': 'signup@example.test'}

@@ -3,7 +3,9 @@ import type { Pool } from 'pg'
 import { chatHistoryLimit, maxChatLength, type ChatEvent, type ChatMessage } from '../src/chat-types'
 import { isBlockedChat } from './chat-moderation'
 
-export async function moderatedChatText(pool: Pool, matchId: string, userId: number, value: unknown, response: Response) {
+export async function moderatedChatText(
+  pool: Pool, matchId: string, userId: number, value: unknown, response: Response, audience: 'public' | 'room',
+) {
   const text = typeof value === 'string' ? value.trim() : ''
   if (!text || [...text].length > maxChatLength || text.includes('\0')) {
     response.status(400).json({ error: `Enter a message of 1–${maxChatLength} characters.` })
@@ -25,7 +27,7 @@ export async function moderatedChatText(pool: Pool, matchId: string, userId: num
 
   let blocked: boolean
   try {
-    blocked = await isBlockedChat(text)
+    blocked = await isBlockedChat(text, audience)
   } catch {
     response.status(503).json({ error: 'Chat moderation is temporarily unavailable. Try again shortly.' })
     return null
@@ -64,7 +66,7 @@ export function chatRoutes({ pool, matchId, findUser, permitsWrite, publish }: {
     const user = await findUser(request)
     if (!user) { response.status(401).json({ error: 'Log in to join the chat.' }); return }
     if (!permitsWrite(request)) { response.status(403).json({ error: 'The request could not be verified.' }); return }
-    const text = await moderatedChatText(pool, matchId, user.id, request.body?.text, response)
+    const text = await moderatedChatText(pool, matchId, user.id, request.body?.text, response, 'public')
     if (text === null) return
 
     const saved = await pool.query<{ id: number; text: string; createdAt: Date }>(

@@ -85,6 +85,8 @@ try {
   const privateText = `Room-only fixture ${randomUUID()}`
   const publicText = `Public fixture ${randomUUID()}`
   await request(roomChat, { viewer: host, body: { text: 'fixture moderation block' }, status: 422 })
+  await request(roomChat, { viewer: host, body: { text: 'fixture moderation outage' }, status: 503 })
+  assert.deepEqual((await request(roomChat, { viewer: relative })).messages, [])
   const privateMessage = await request(roomChat, { viewer: host, body: { text: privateText }, status: 201 })
   assert.equal((await request(roomChat, { viewer: relative })).messages[0].id, privateMessage.message.id)
   await request('/chat', { viewer: relative, body: { text: publicText }, status: 201 })

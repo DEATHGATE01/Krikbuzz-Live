@@ -185,7 +185,7 @@ export function watchRoomRoutes({ pool, matchId, findUser, permitsWrite }: {
     if (!user) return
     const { roomId } = request.params
     if (!await isMember(roomId, user.id)) { roomUnavailable(response); return }
-    const text = await moderatedChatText(pool, matchId, user.id, request.body?.text, response)
+    const text = await moderatedChatText(pool, matchId, user.id, request.body?.text, response, 'room')
     if (text === null) return
     const { rows: [message] } = await pool.query<{ id: number; text: string; createdAt: Date }>(
       `INSERT INTO watch_room_messages (room_id, user_id, text)
