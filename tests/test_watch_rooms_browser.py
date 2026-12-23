@@ -59,6 +59,8 @@ def test_room_workflow(browser, base_url):
     expect(invite).to_have_value(f'{base_url}/#watch-room={token}')
     expect(host.get_by_role('tab', name='Room chat')).to_have_attribute('aria-selected', 'true')
     expect(host.get_by_role('group', name='Live score')).to_be_in_viewport()
+    notice = host.get_by_text('Room messages are sent to OpenRouter and DeepInfra for moderation.')
+    expect(notice).to_be_visible()
 
     guest.goto(invite.input_value(), wait_until='domcontentloaded')
     expect(guest.get_by_text('@watch_guest', exact=True)).to_be_visible()
@@ -68,6 +70,7 @@ def test_room_workflow(browser, base_url):
     room_field.fill('Meet you in the room!')
     public_tab = host.get_by_role('tab', name='Public chat')
     public_tab.click()
+    expect(notice).to_be_hidden()
     host.get_by_role('textbox', name='Message').fill('Great over, everyone.')
     public_tab.press('ArrowLeft')
     expect(host.get_by_role('tab', name='Room chat')).to_be_focused()

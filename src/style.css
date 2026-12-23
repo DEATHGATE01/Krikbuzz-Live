@@ -306,6 +306,7 @@ html:has(.activity-overlay[open]) { overflow: hidden; }
 .chat-compose-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
 .chat-compose-footer span { color: var(--muted); font-size: .78rem; }
 .chat-error { margin-top: 6px; color: #872f21; font-size: .82rem; }
+.chat-privacy { margin: 4px 0; color: var(--muted); font-size: .82rem; }
 .ask-panel h2 + p { color: var(--muted); font-size: .92rem; margin-top: 5px; }
 .ask-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .ask-suggestions button { min-height: 40px; border-radius: 20px; border-color: transparent; color: var(--accent); background: var(--accent-soft); font-size: .88rem; }

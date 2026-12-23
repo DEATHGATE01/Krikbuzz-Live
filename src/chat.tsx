@@ -29,6 +29,7 @@ export function ChatConversation({ path, channel, viewerId, visible, connected, 
   const latestId = messages.at(-1)?.id
   const fieldId = `${channel}-chat-message`
   const countId = `${channel}-chat-count`
+  const privacyNotice = channel === 'room' ? 'room-chat-privacy' : undefined
 
   useEffect(() => {
     const request = new AbortController()
@@ -119,7 +120,9 @@ export function ChatConversation({ path, channel, viewerId, visible, connected, 
       ) : (
         <form className="chat-composer" onSubmit={(event) => void send(event)}>
           <label htmlFor={fieldId}>Message</label>
-          <textarea id={fieldId} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={sending} rows={2} aria-describedby={countId} />
+          <textarea id={fieldId} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={sending} rows={2}
+            aria-describedby={privacyNotice ? `${privacyNotice} ${countId}` : countId} />
+          {privacyNotice && <p className="chat-privacy" id={privacyNotice}>Room messages are sent to OpenRouter and DeepInfra for moderation.</p>}
           {sendError && <p role="alert" className="chat-error">{sendError}</p>}
           <div className="chat-compose-footer">
             <span id={countId}>{length}/{maxChatLength}</span>
