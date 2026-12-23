@@ -2,9 +2,11 @@ import argparse
 import json
 import os
 from pathlib import Path
+import secrets
 import socket
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 from urllib.error import URLError
 from urllib.parse import urlsplit
@@ -13,17 +15,24 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 REGRESSION = (
+    (sys.executable, 'tests/test_security_headers.py'),
+    ('node', '--import', 'tsx', 'tests/test_live_socket_limits.mjs'),
+    ('node', '--import', 'tsx', 'tests/test_private_moderation.mjs'),
     ('node', '--import', 'tsx', 'tests/test_password_policy.mjs'),
     ('node', '--import', 'tsx', 'tests/test_batting.mjs'),
     ('node', 'tests/test_commentary_api.mjs'),
     (sys.executable, 'tests/test_commentary_browser.py'),
     ('node', 'tests/test_ask_api.mjs'),
     (sys.executable, 'tests/test_ask_browser.py'),
+    (sys.executable, 'tests/test_bonus_browser.py'),
+    ('node', 'tests/test_replay_api.mjs'),
+    (sys.executable, 'tests/test_spoiler_browser.py'),
     ('node', 'tests/test_predictions_api.mjs'),
     ('node', 'tests/test_auth_api.mjs'),
     (sys.executable, 'tests/test_predictions_browser.py'),
     (sys.executable, 'tests/test_auth_browser.py'),
     ('node', 'tests/test_chat_api.mjs'),
+    ('node', 'tests/test_watch_rooms_api.mjs'),
     ('node', 'tests/test_live_match.mjs'),
     (sys.executable, 'tests/test_match_preview.py'),
 )
@@ -55,15 +64,30 @@ def main():
         reserved.bind(('127.0.0.1', 0))
         port = reserved.getsockname()[1]
     base_url = f'http://127.0.0.1:{port}'
+    outbox = TemporaryDirectory(prefix='krikbuzz-signup-')
     env = {**os.environ, 'HOST': '127.0.0.1', 'PORT': str(port), 'NODE_ENV': 'production',
            'KRIKBUZZ_TEST_URL': base_url, 'KRIKBUZZ_TEST_LIVE': '1', 'KRIKBUZZ_TEST_CLIENTS': '50',
            'KRIKBUZZ_TEST_PWNED_FIXTURE': '1', 'KRIKBUZZ_TEST_PYTHON': sys.executable,
-           'OPENROUTER_API_KEY': 'local-test-fixture', 'AI_COMMENTARY_ENABLED': '1'}
-    server = subprocess.Popen((
-        'node', '--import', './tests/mock_pwned_passwords.mjs', '--import', './tests/mock_chat_moderation.mjs',
-        '--import', 'tsx', 'server/index.ts',
-    ), cwd=ROOT, env=env)
+           'OPENROUTER_API_KEY': 'local-test-fixture', 'AI_COMMENTARY_ENABLED': '1',
+           'PRIVATE_ROOM_MODERATION_VERIFIED': '1',
+           'DATABASE_MIGRATION_URL': os.environ['DATABASE_URL'], 'ADMIN_MFA_KEY': secrets.token_hex(32),
+           'KRIKBUZZ_TEST_MAIL': outbox.name, 'SIGNUP_SMTP_URL': 'smtps://signup-fixture.invalid:465',
+           'SIGNUP_FROM_EMAIL': 'signup@example.test'}
+    fixture_command = ('node', '--import', 'tsx', 'tests/database_fixture.mjs')
+    fixture = json.loads(subprocess.check_output((*fixture_command, 'setup'), cwd=ROOT, text=True, timeout=30))
+    # Keep fixture-owner credentials out of the application process.
+    server_env = {**env, 'DATABASE_URL': fixture['url'], 'TRUST_LOOPBACK_PROXY': '1'}
+    server_env.pop('DATABASE_MIGRATION_URL')
+    server_env.pop('PGPASSWORD', None)
+    server = None
+    security_log = Path(outbox.name) / 'server-stderr.log'
     try:
+        with security_log.open('wb') as log:
+            server = subprocess.Popen((
+                'node', '--import', './tests/mock_pwned_passwords.mjs', '--import', './tests/mock_chat_moderation.mjs',
+                '--import', './tests/mock_signup_mail.mjs',
+                '--import', 'tsx', 'server/index.ts',
+            ), cwd=ROOT, env=server_env, stderr=log)
         wait_until_ready(server, base_url)
         for command in REGRESSION:
             print(f'Running {command[-1]}', flush=True)
@@ -73,18 +97,30 @@ def main():
                 print(f'Running {count}-fan load test', flush=True)
                 subprocess.run(('node', 'tests/test_fan_load.mjs'), cwd=ROOT,
                                env={**env, 'KRIKBUZZ_TEST_CLIENTS': count}, check=True, timeout=150)
+        print('Running tests/test_crowd_api.mjs', flush=True)
+        subprocess.run(('node', 'tests/test_crowd_api.mjs'), cwd=ROOT, env=env, check=True, timeout=55)
+        print('Running tests/test_security_audit.mjs', flush=True)
+        subprocess.run(('node', '--import', 'tsx', 'tests/test_security_audit.mjs'), cwd=ROOT,
+                       env={**env, 'KRIKBUZZ_TEST_SECURITY_LOG': str(security_log)}, check=True, timeout=15)
     finally:
-        if server.poll() is None:
-            if os.name == 'nt':
-                subprocess.run(('taskkill', '/PID', str(server.pid), '/T', '/F'),
-                               capture_output=True, timeout=5)
-            else:
-                server.terminate()
         try:
-            server.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            server.kill()
-            server.wait()
+            if server is not None:
+                if server.poll() is None:
+                    if os.name == 'nt':
+                        subprocess.run(('taskkill', '/PID', str(server.pid), '/T', '/F'),
+                                       capture_output=True, timeout=5)
+                    else:
+                        server.terminate()
+                try:
+                    server.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait()
+        finally:
+            try:
+                subprocess.run((*fixture_command, 'cleanup', fixture['role']), cwd=ROOT, check=True, timeout=15)
+            finally:
+                outbox.cleanup()
 
 
 if __name__ == '__main__':

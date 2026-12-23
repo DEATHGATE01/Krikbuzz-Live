@@ -4,14 +4,14 @@ import { signupPasswordError } from '../server/passwords.ts'
 import { isPwnedPassword } from '../server/pwned-passwords.ts'
 
 const email = 'example-fan-handle@example.com'
-const validate = (password) => signupPasswordError(password, email, 'Example Fan')
+const validate = (password) => signupPasswordError(password, email, 'match_fan')
 
 assert.match(validate('🧩'.repeat(7)), /at least 8/)
 assert.match(validate('e\u0301'.repeat(7)), /at least 8/)
 assert.match(validate('🧩'.repeat(129)), /at most 128/)
 assert.match(validate('123456789012345'), /common or too easy/)
 assert.match(validate('Example-Fan-Handle'), /common or too easy/)
-assert.match(signupPasswordError('match_fan', email, 'Example Fan', 'match_fan'), /common or too easy/)
+assert.match(validate('MATCH_FAN'), /common or too easy/)
 assert.match(validate('password123'), /common or too easy/)
 assert.match(validate(' '.repeat(15)), /common or too easy/)
 assert.equal(validate('jade fern amber moth'), null)

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { hash } from '@node-rs/argon2'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import pg from 'pg'
 
 const base = process.env.KRIKBUZZ_TEST_URL ?? 'http://127.0.0.1:3001'
@@ -10,7 +9,6 @@ assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(database.hostname) && dat
 const db = new pg.Pool({ connectionString: database.href })
 const path = '/api/matches/demo/chat'
 const seed = randomUUID()
-const password = `Local chat fixture ${seed}`
 const fans = []
 
 function request(route, body, token) {
@@ -25,15 +23,18 @@ function request(route, body, token) {
 }
 
 try {
-  const passwordHash = await hash(password)
   for (const [index, name] of ['Chat Fixture Mumbai', 'Chat Fixture Bengaluru'].entries()) {
     const email = `chat-${seed}-${index}@example.test`
-    const { rows } = await db.query('INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3) RETURNING id, username', [email, name, passwordHash])
-    fans.push({ ...rows[0], email, name, password })
+    const { rows } = await db.query(
+      "INSERT INTO users (email, name, password_hash) VALUES ($1, $2, 'session fixture') RETURNING id, username",
+      [email, name],
+    )
+    const token = randomBytes(32).toString('base64url')
+    fans.push({ ...rows[0], token })
+    await db.query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + interval '15 minutes')",
+      [createHash('sha256').update(token).digest('hex'), rows[0].id])
   }
-  const login = await request('/api/auth/login', { email: fans[0].email, password })
-  assert.equal(login.status, 200)
-  const { token } = await login.json()
+  const { token } = fans[0]
   assert.equal((await request(path, { text: 'Guest chat' })).status, 401)
   assert.equal((await request(path, { text: '  ' }, token)).status, 400)
   assert.equal((await request('/api/matches/unknown/chat', { text: 'Wrong match' }, token)).status, 404)
@@ -42,7 +43,7 @@ try {
   assert.equal(accepted.status, 201)
   const { message } = await accepted.json()
   assert.equal(message.text, `Nice bowling ${seed}`)
-  assert.deepEqual(message.author, { id: fans[0].id, username: fans[0].username, name: fans[0].name })
+  assert.deepEqual(message.author, { id: fans[0].id, username: fans[0].username })
   assert.equal((await request(path, { text: 'fixture moderation block' }, token)).status, 422)
   assert.equal((await request(path, { text: 'fixture moderation outage' }, token)).status, 503)
 

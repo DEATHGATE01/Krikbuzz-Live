@@ -9,7 +9,7 @@ export function Predictions({ matchId, revision, viewerId, onLogin }: {
   matchId: string
   revision: string
   viewerId: number | undefined
-  onLogin: () => void
+  onLogin: (trigger: HTMLButtonElement) => void
 }) {
   const path = `/api/matches/${matchId}`
   const [state, setState] = useState<{ viewerId: number | undefined; data: PredictionStatus }>()
@@ -73,13 +73,18 @@ export function Predictions({ matchId, revision, viewerId, onLogin }: {
 
   return (
     <>
-      <section className="panel prediction-panel" aria-labelledby="prediction-title">
-        <h2 id="prediction-title">Predict the over</h2>
+      <section className="activity-section prediction-panel" id="match-predictions" tabIndex={-1} aria-labelledby="prediction-title">
+        <div className="activity-heading">
+          <h2 id="prediction-title">Predict the over</h2>
+          {window && <span className="prediction-over">Over {window.over}</span>}
+        </div>
         {!data && !loadError && <p>Loading predictions…</p>}
         {loadError && <p role="alert">{loadError} <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></p>}
         {data && !window && <p>Predictions reopen for the next innings.</p>}
-        {window && <p>Innings {window.innings} · Over {window.over}</p>}
-        {window && !data?.signedIn && <button className="primary" type="button" onClick={onLogin}>Log in to predict</button>}
+        {window && !data?.signedIn && <>
+          <p>Guess how many runs the next over will bring.</p>
+          <button className="primary" type="button" onClick={(event) => onLogin(event.currentTarget)}>Log in to predict</button>
+        </>}
         {window && data?.signedIn && (saved ? (
           <p className="prediction-saved" role="status">Prediction saved · {saved} runs</p>
         ) : (
@@ -98,12 +103,14 @@ export function Predictions({ matchId, revision, viewerId, onLogin }: {
         ))}
         {error && <p className="auth-error" role="alert">{error}</p>}
       </section>
-      <section className="panel prediction-panel" aria-labelledby="leaderboard-title">
+      <section className="activity-section leaderboard-panel" aria-labelledby="leaderboard-title">
         <h2 id="leaderboard-title">Leaderboard</h2>
         {!leaders && !loadError && <p>Loading leaderboard…</p>}
         {leaders?.length === 0 && <p>Scores appear after the first predicted over ends.</p>}
-        {leaders && leaders.length > 0 && <ol className="ranking" aria-label="Fan rankings">
-          {leaders.map((leader) => <li key={leader.userId}><span>{leader.name}</span><small className="ranking-username">@{leader.username}</small><strong>{leader.points} pts</strong></li>)}
+        {leaders && leaders.length > 0 && <ol className="ranking" aria-label="Fan rankings" tabIndex={leaders.length > 4 ? 0 : undefined}>
+          {leaders.map((leader) => <li key={leader.userId}>
+            <div className="ranking-row"><span>@{leader.username}</span><strong>{leader.points} pts</strong></div>
+          </li>)}
         </ol>}
       </section>
     </>

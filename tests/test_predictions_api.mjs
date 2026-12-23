@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { generate } from 'otplib'
+import { emailCode, enrollAdmin, sessionToken, signupCookie } from './auth_fixtures.mjs'
 
 const baseUrl = process.env.KRIKBUZZ_TEST_URL ?? 'http://127.0.0.1:3001'
 assert.ok(process.env.DATABASE_URL, 'Use the same local test database as the app.')
@@ -9,10 +10,11 @@ const password = `Local fixture ${scope}`
 const match = '/api/matches/demo'
 const buckets = ['0-5', '6-10', '11+']
 
-function request(path, { body, token, method = body ? 'POST' : 'GET' } = {}) {
+function request(path, { body, token, headers = {}, method = body ? 'POST' : 'GET' } = {}) {
   return fetch(new URL(path, baseUrl), {
     method,
     headers: {
+      ...headers,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
@@ -22,9 +24,15 @@ function request(path, { body, token, method = body ? 'POST' : 'GET' } = {}) {
 
 async function createUser(index) {
   const email = `${scope}-${index}@example.com`
-  const response = await request('/api/auth/signup', { body: { name: `Prediction test ${index}`, email, password } })
+  const username = `predict_${scope.replaceAll('-', '').slice(0, 16)}_${index}`
+  const signup = await request('/api/auth/signup', { body: { username, email, password } })
+  assert.equal(signup.status, 202)
+  const response = await request('/api/auth/signup/verify', {
+    body: { code: emailCode(email) }, headers: { Cookie: signupCookie(signup) },
+  })
   assert.equal(response.status, 201)
-  return { email, ...await response.json() }
+  const { user } = await response.json()
+  return { email, user, token: sessionToken(response) }
 }
 
 async function advance(token) {
@@ -58,7 +66,11 @@ async function currentOver(target) {
 }
 
 const [admin, ...fans] = await Promise.all([0, 1, 2, 3].map(createUser))
-execFileSync(process.execPath, ['--import', 'tsx', 'server/grant-admin.ts', admin.email], { stdio: 'pipe' })
+const secret = enrollAdmin(admin.email)
+assert.equal((await request(`${match}/simulate`, { method: 'POST', token: admin.token })).status, 401)
+const login = await request('/api/auth/login', { body: { email: admin.email, password, code: await generate({ secret }) } })
+assert.equal(login.status, 200)
+admin.token = sessionToken(login)
 
 let target = await openWindow()
 for (let count = 0; !target && count < 20; count++) {
@@ -101,6 +113,7 @@ const actual = over.runs <= 5 ? 0 : over.runs <= 10 ? 1 : 2
 const ranking = await (await request(`${match}/leaderboard`)).json()
 for (let index = 0; index < fans.length; index++) {
   const expected = [10, 3, 0][Math.abs(actual - index)]
-  assert.equal(ranking.leaderboard.find((leader) => leader.userId === fans[index].user.id)?.points, expected)
+  const { id: userId, username } = fans[index].user
+  assert.deepEqual(ranking.leaderboard.find((leader) => leader.userId === userId), { userId, username, points: expected })
 }
 console.log(`Predictions API passed: duplicate race, first-delivery lock, and correct/adjacent/wrong scoring for a ${over.runs}-run over.`)

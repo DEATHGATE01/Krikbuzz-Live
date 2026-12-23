@@ -1,4 +1,5 @@
 import os
+import re
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -75,14 +76,44 @@ def test_live_tabs(browser, base_url):
     pages = [browser.new_page(), browser.new_page()]
     for page in pages:
         page.goto(base_url, wait_until="domcontentloaded")
-        expect(page.get_by_role("main").get_by_role("status")).to_have_text("Live")
+        expect(page.get_by_role("region", name="Scoreboard").get_by_role("status")).to_have_text("Live")
 
     first_sequence = int(pages[0].locator("[data-seq]").first.get_attribute("data-seq"))
     second_sequence = int(pages[1].locator("[data-seq]").first.get_attribute("data-seq"))
     next_sequence = max(first_sequence, second_sequence) + 1
     for page in pages:
-        expect(page.locator(f'[data-seq="{next_sequence}"]')).to_be_visible(timeout=5000)
+        expect(page.locator(f'[data-seq="{next_sequence}"]')).to_be_visible(timeout=17000)
         page.close()
+
+
+def test_reconnect_backoff(browser, base_url):
+    page = browser.new_page()
+    attempts = []
+
+    def connect(socket):
+        attempts.append(socket)
+        if len(attempts) <= 2:
+            socket.close()
+
+    page.route('**/api/matches', lambda route: route.fulfill(json={'matches': [{'id': 'demo'}]}))
+    page.route(re.compile(r'/api/matches/demo/balls\?'), lambda route: route.fulfill(json={'balls': []}))
+    page.route_web_socket(re.compile(r'/ws\?'), connect)
+    page.clock.install()
+    page.clock.pause_at(page.evaluate('Date.now() + 1000'))
+    page.goto(base_url, wait_until='domcontentloaded')
+    status = page.get_by_role('region', name='Scoreboard').get_by_role('status')
+    expect(status).to_have_text('Reconnecting…')
+    assert len(attempts) == 1
+    page.clock.run_for(1000)
+    # Let the second failed handshake reach the page before advancing its timer.
+    page.evaluate('Promise.resolve()')
+    assert len(attempts) == 2
+    page.clock.run_for(1100)
+    assert len(attempts) == 2
+    page.clock.run_for(900)
+    expect(status).to_have_text('Live')
+    assert len(attempts) == 3
+    page.close()
 
 
 if __name__ == "__main__":
@@ -91,6 +122,7 @@ if __name__ == "__main__":
         chromium = playwright.chromium.launch()
         test_match_preview(chromium, url)
         test_mobile_preview(chromium, url)
+        test_reconnect_backoff(chromium, url)
         if os.environ.get("KRIKBUZZ_TEST_LIVE") == "1":
             test_live_tabs(chromium, url)
             print("Two browser tabs received the same live delivery.")

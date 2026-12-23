@@ -134,7 +134,17 @@ try {
   const chat = await api(`${match}/chat`, {
     token: observer.token, body: { text: 'Nice bowling from the fan load test' }, statuses: [201],
   })
-  const target = await waitFor(async () => (await api(`${match}/predictions`)).data.window, 'an open prediction window')
+  const target = await waitFor(async () => {
+    const { data: score } = await api(`${match}/live-score`)
+    const [completedOvers, ballsInOver] = score.overs.split('.').map(Number)
+    // Near the end of an innings the advertised next over can go unplayed.
+    // An early delivery also leaves time for all viewers to submit before lock.
+    if (score.wickets < 8 && ballsInOver >= 1 && ballsInOver <= 2) {
+      const { data: { window } } = await api(`${match}/predictions`)
+      if (window?.innings === score.innings && window.over === completedOvers + 2) return window
+    }
+    await sleep(500)
+  }, 'an open prediction window with time to settle', 55_000)
   const writers = fans.slice(0, Math.floor(count / 2))
   const predictions = await Promise.all(writers.map(async (fan) => {
     const reply = await api(`${match}/predictions`, { token: fan.token, body: { ...target, bucket: fan.bucket }, statuses: [201, 409] })

@@ -2,20 +2,6 @@ import { Router, json, type Request } from 'express'
 import type { Pool, PoolClient } from 'pg'
 import { buckets, bucketFor, type Bucket, type Leader, type PredictionWindow } from '../src/prediction-rules'
 
-export async function initializePredictions(pool: Pool) {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS predictions (
-      match_id text REFERENCES matches (id),
-      innings integer CHECK (innings > 0),
-      over_number integer CHECK (over_number BETWEEN 1 AND 20),
-      user_id integer REFERENCES users (id) ON DELETE CASCADE,
-      bucket text NOT NULL CHECK (bucket IN ('0-5', '6-10', '11+')),
-      points integer CHECK (points IN (0, 3, 10)),
-      PRIMARY KEY (match_id, innings, over_number, user_id)
-    );
-  `)
-}
-
 export async function settleOver(database: PoolClient, matchId: string, innings: number, over: number, runs: number) {
   await database.query(
     `UPDATE predictions
@@ -81,10 +67,10 @@ export function predictionRoutes({ pool, matchId, getWindow, withMatchState, fin
   router.get('/leaderboard', async (_request, response) => {
     response.set('Cache-Control', 'no-store')
     const result = await pool.query<Leader>(
-      `SELECT u.id AS "userId", u.name, u.username, SUM(p.points)::int AS points
+      `SELECT u.id AS "userId", u.username, SUM(p.points)::int AS points
        FROM predictions p JOIN users u ON u.id = p.user_id
        WHERE p.match_id = $1 AND p.points IS NOT NULL
-       GROUP BY u.id, u.name ORDER BY points DESC, u.name, u.id LIMIT 20`, [matchId],
+       GROUP BY u.id ORDER BY points DESC, u.username, u.id LIMIT 20`, [matchId],
     )
     response.json({ leaderboard: result.rows })
   })

@@ -19,6 +19,8 @@ def test_commentary_ui(browser, base_url):
     expect(original).to_contain_text('Delivery · 4 runs.')
     expect(original).to_contain_text('AI commentary pending')
     expect(page.get_by_role('main').get_by_role('status')).to_have_text('Live')
+    expect(original).to_be_in_viewport(ratio=1)
+    expect(page.get_by_role('region', name='Predict the over')).to_have_count(0)
 
     socket = sockets[-1]
     socket.send(json.dumps(second))
