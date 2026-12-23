@@ -34,6 +34,8 @@ When terminating TLS at a reverse proxy, bind Node to `HOST=127.0.0.1`, set `TRU
 
 With the app running on port 3001, exercise the public API, persisted delivery history, and WebSocket replay with 50 local clients. The test measures fan-out from the time the simulator publishes each committed event.
 
+Each Node process allows up to 512 active live sockets, including up to 256 per IPv4 address or IPv6 /56. In a 30-second window it allows up to 400 upgrade attempts per network and 1,200 total. A rejected upgrade returns `429` and `Retry-After`. The browser staggers reconnects and backs off to at most 30 seconds. The server uses WebSocket heartbeats to release dead connections. When using the trusted loopback proxy, configure it to overwrite `X-Forwarded-For` with the client address. [WebSocket heartbeat guidance](https://github.com/websockets/ws#how-to-detect-and-close-broken-connections)
+
 ```powershell
 npm.cmd run test:live
 $env:KRIKBUZZ_TEST_URL = 'http://127.0.0.1:3001'
@@ -99,6 +101,8 @@ Set `OPENROUTER_API_KEY` in the server environment or local `.env` to enable mes
 Open **Chat** and choose **Create watch room**. The host can share an invite link that expires after 24 hours. Recipients sign in and choose **Join watch room**. Room membership remains available after the invite expires.
 
 Room members can switch between **Room chat** and **Public chat** while following the match. The composer identifies the audience, and the two tabs track their own drafts and unread counts. Room messages are moderated and available through member-only history and refresh requests. Public chat keeps its existing live WebSocket delivery.
+
+Each account can create five rooms and 15 additional invite links in separate one-hour windows. The first invite is included when you create a room. These quotas are shared across tabs and stored in PostgreSQL. Existing invites stay valid until their normal expiry. When a quota is full, the app shows when to retry.
 
 ## Ask the match
 

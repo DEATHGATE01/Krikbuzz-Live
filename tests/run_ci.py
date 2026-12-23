@@ -16,6 +16,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 REGRESSION = (
     (sys.executable, 'tests/test_security_headers.py'),
+    ('node', '--import', 'tsx', 'tests/test_live_socket_limits.mjs'),
     ('node', '--import', 'tsx', 'tests/test_password_policy.mjs'),
     ('node', '--import', 'tsx', 'tests/test_batting.mjs'),
     ('node', 'tests/test_commentary_api.mjs'),

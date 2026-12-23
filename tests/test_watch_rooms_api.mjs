@@ -38,7 +38,11 @@ async function request(route, { viewer, body, cookie = false, status = 200 } = {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(6000),
   })
-  assert.equal(response.status, status, `${route}: ${await response.clone().text()}`)
+  assert.ok([status].flat().includes(response.status), `${route}: ${response.status} ${await response.clone().text()}`)
+  if (response.status === 429) {
+    const seconds = Number(response.headers.get('retry-after'))
+    assert.ok(seconds > 0 && seconds <= 3600)
+  }
   return response.json()
 }
 
@@ -92,10 +96,31 @@ try {
   assert.ok(publicHistory.some(({ text }) => text === publicText))
   assert.ok(!publicHistory.some(({ text }) => text === privateText))
 
+  const [limitedHost, neighbor] = await Promise.all(['limited', 'neighbor'].map(userFixture))
+  const creations = await Promise.all(Array.from({ length: 6 }, (_, index) => request('/rooms', {
+    viewer: limitedHost, body: { name: `Quota room ${index}` }, status: [201, 429],
+  })))
+  assert.equal(creations.filter(({ room }) => room).length, 5)
+  assert.match(creations.find(({ error }) => error).error, /Room creation limit reached/)
+  const limitedRoom = creations.find(({ room }) => room)
+  const inviteRoute = `/rooms/${limitedRoom.room.id}/invites`
+  const invitations = await Promise.all(Array.from({ length: 16 }, () => request(inviteRoute, {
+    viewer: limitedHost, body: {}, status: [201, 429],
+  })))
+  assert.equal(invitations.filter(({ invite }) => invite).length, 15)
+  assert.match(invitations.find(({ error }) => error).error, /Invite creation limit reached/)
+
+  await request(inviteRoute, { viewer: neighbor, body: {}, status: 404 })
+  await request('/rooms/join', { viewer: neighbor, body: { token: limitedRoom.invite.token } })
+  await request('/rooms', { viewer: neighbor, body: { name: 'Independent quota' }, status: 201 })
+  await db.query("UPDATE watch_room_quotas SET resets_at = NOW() - INTERVAL '1 second' WHERE user_id = $1", [limitedHost.id])
+  await request('/rooms', { viewer: limitedHost, body: { name: 'Fresh window' }, status: 201 })
+  await request(inviteRoute, { viewer: limitedHost, body: {}, status: 201 })
+
   execFileSync(process.env.KRIKBUZZ_TEST_PYTHON ?? 'python', ['tests/test_watch_rooms_browser.py'], {
     env: { ...process.env, KRIKBUZZ_WATCH_FIXTURES: JSON.stringify([host, relative, outsider]) }, stdio: 'inherit',
   })
-  console.log('Watch rooms passed: membership, expiring invites, moderation, public socket isolation, and browser conversations.')
+  console.log('Watch rooms passed: membership, expiring invites, per-account quotas, moderation, public socket isolation, and browser conversations.')
 } finally {
   socket?.terminate()
   try { if (accounts.length) await db.query('DELETE FROM users WHERE id = ANY($1::int[])', [accounts.map(({ id }) => id)]) }

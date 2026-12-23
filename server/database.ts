@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
 
-export const requiredSchemaVersion = 3
+export const requiredSchemaVersion = 4
 
 export async function verifyRuntimeDatabase(pool: Pool) {
   const { rows: [access] } = await pool.query<{ elevated: boolean }>(`

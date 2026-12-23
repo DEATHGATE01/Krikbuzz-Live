@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import pg from 'pg'
-import { WebSocket, WebSocketServer } from 'ws'
+import { WebSocket } from 'ws'
 import { initialDeliveryCount, previewBalls, scoreMatch, type Ball, type CommentaryEvent } from '../src/match'
 import type { PredictionWindow } from '../src/prediction-rules'
 import type { ChatEvent } from '../src/chat-types'
@@ -16,11 +16,13 @@ import { predictionRoutes, settleOver } from './predictions'
 import { verifyRuntimeDatabase } from './database'
 import { replayRoutes } from './replay'
 import { securityHeaders } from './security-headers'
+import { protectLiveSockets } from './live-sockets'
 import { watchRoomRoutes } from './watch-rooms'
 
 const matchId = 'demo'
 const port = Number(process.env.PORT ?? 3001)
 const host = process.env.HOST ?? '0.0.0.0'
+const trustLoopbackProxy = host === '127.0.0.1' && process.env.TRUST_LOOPBACK_PROXY === '1'
 const connectionString = process.env.DATABASE_URL
 const commentaryEnabled = process.env.AI_COMMENTARY_ENABLED === '1' && Boolean(process.env.OPENROUTER_API_KEY)
 if (!connectionString) throw new Error('Set DATABASE_URL to a PostgreSQL database.')
@@ -29,11 +31,11 @@ const pool = new pg.Pool({ connectionString })
 await verifyRuntimeDatabase(pool)
 const app = express()
 // The staging reverse proxy overwrites forwarding headers and reaches Node over loopback only.
-if (host === '127.0.0.1' && process.env.TRUST_LOOPBACK_PROXY === '1') app.set('trust proxy', 'loopback')
+if (trustLoopbackProxy) app.set('trust proxy', 'loopback')
 app.disable('x-powered-by')
 app.use(securityHeaders)
 const server = createServer(app)
-const hub = new WebSocketServer({ noServer: true })
+const upgradeLiveSocket = protectLiveSockets(server, trustLoopbackProxy)
 const subscribers = new Set<(ball: Ball) => void>()
 const chatSubscribers = new Set<(event: ChatEvent) => void>()
 const commentarySubscribers = new Set<(event: CommentaryEvent) => void>()
@@ -127,13 +129,13 @@ app.use((error: { status?: number; name?: string }, _request: Request, response:
 })
 
 server.on('upgrade', (request, socket, head) => {
-  const url = new URL(request.url ?? '/', 'http://localhost')
-  const since = parseSince(url.searchParams.get('since'))
-  if (url.pathname !== '/ws' || url.searchParams.get('matchId') !== matchId || since === null) {
+  const url = URL.parse(request.url ?? '/', 'http://localhost')
+  const since = parseSince(url?.searchParams.get('since'))
+  if (!url || url.pathname !== '/ws' || url.searchParams.get('matchId') !== matchId || since === null) {
     socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
     return
   }
-  hub.handleUpgrade(request, socket, head, (client) => void attachClient(client, since, {
+  upgradeLiveSocket(request, socket, head, (client) => void attachClient(client, since, {
     chat: url.searchParams.get('chat') === '1', commentary: url.searchParams.get('commentary') === '1',
   }))
 })

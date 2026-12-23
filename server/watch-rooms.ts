@@ -8,6 +8,28 @@ import { moderatedChatText } from './chat'
 const roomIdPattern = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
 const invitePattern = /^[A-Za-z0-9_-]{43}$/
 const inviteExpiry = "statement_timestamp() + interval '24 hours'"
+const roomLimit = 5
+const inviteLimit = 15
+const quotaExpiry = "statement_timestamp() + interval '1 hour'"
+const updateQuota = `
+  ON CONFLICT (user_id, action) DO UPDATE
+  SET count = CASE WHEN watch_room_quotas.resets_at <= statement_timestamp()
+                   THEN 1 ELSE LEAST(watch_room_quotas.count + 1, $5::integer + 1) END,
+      resets_at = CASE WHEN watch_room_quotas.resets_at <= statement_timestamp()
+                       THEN EXCLUDED.resets_at ELSE watch_room_quotas.resets_at END
+  RETURNING count <= $5::integer AS allowed,
+    GREATEST(1, CEIL(EXTRACT(epoch FROM resets_at - statement_timestamp())))::integer AS "retryAfter"
+`
+
+type RoomWrite<T> = ({ allowed: true } & T) | { allowed: false; retryAfter: number }
+
+function creationLimited(response: Response, action: string, retryAfter: number) {
+  const minutes = Math.ceil(retryAfter / 60)
+  const unit = minutes === 1 ? 'minute' : 'minutes'
+  response.set('Retry-After', String(retryAfter)).status(429).json({
+    error: `${action} limit reached. Try again in about ${minutes} ${unit}.`,
+  })
+}
 
 function digest(token: string) {
   return createHash('sha256').update(token).digest('hex')
@@ -68,13 +90,23 @@ export function watchRoomRoutes({ pool, matchId, findUser, permitsWrite }: {
       return
     }
     const token = randomBytes(32).toString('base64url')
-    const { rows: [{ id, expiresAt }] } = await pool.query<{ id: string; expiresAt: Date }>(
-      `WITH room AS (INSERT INTO watch_rooms (match_id, owner_id, name) VALUES ($1, $2, $3) RETURNING id),
+    const { rows: [result] } = await pool.query<RoomWrite<{ id: string; expiresAt: Date }>>(
+      `WITH quota AS (
+         INSERT INTO watch_room_quotas (user_id, action, count, resets_at)
+         VALUES ($2, 'room', 1, ${quotaExpiry})
+         ${updateQuota}
+       ), room AS (
+         INSERT INTO watch_rooms (match_id, owner_id, name)
+         SELECT $1, $2, $3 FROM quota WHERE allowed RETURNING id
+       ),
        member AS (INSERT INTO watch_room_members (room_id, user_id) SELECT id, $2 FROM room),
        invite AS (INSERT INTO watch_room_invites (digest, room_id, expires_at)
                   SELECT $4, id, ${inviteExpiry} FROM room RETURNING room_id, expires_at)
-       SELECT room_id AS id, expires_at AS "expiresAt" FROM invite`, [matchId, user.id, name, digest(token)],
+       SELECT quota.*, room_id AS id, expires_at AS "expiresAt" FROM quota LEFT JOIN invite ON true`,
+      [matchId, user.id, name, digest(token), roomLimit],
     )
+    if (!result.allowed) { creationLimited(response, 'Room creation', result.retryAfter); return }
+    const { id, expiresAt } = result
     response.status(201).json({ room: { id, name, owner: true }, invite: { token, expiresAt } })
   })
 
@@ -103,12 +135,23 @@ export function watchRoomRoutes({ pool, matchId, findUser, permitsWrite }: {
     const { roomId } = request.params
     if (!roomIdPattern.test(roomId)) { roomUnavailable(response); return }
     const token = randomBytes(32).toString('base64url')
-    const { rows: [invite] } = await pool.query<{ expiresAt: Date }>(
-      `INSERT INTO watch_room_invites (digest, room_id, expires_at)
-       SELECT $4, id, ${inviteExpiry} FROM watch_rooms
-       WHERE match_id = $1 AND id = $2 AND owner_id = $3 RETURNING expires_at AS "expiresAt"`, [matchId, roomId, user.id, digest(token)],
+    const { rows: [invite] } = await pool.query<RoomWrite<{ expiresAt: Date }>>(
+      `WITH owned_room AS (
+         SELECT id FROM watch_rooms WHERE match_id = $1 AND owner_id = $2 AND id = $3
+       ), quota AS (
+         INSERT INTO watch_room_quotas (user_id, action, count, resets_at)
+         SELECT $2, 'invite', 1, ${quotaExpiry} FROM owned_room
+         ${updateQuota}
+       ), invite AS (
+         INSERT INTO watch_room_invites (digest, room_id, expires_at)
+         SELECT $4, id, ${inviteExpiry} FROM owned_room CROSS JOIN quota
+         WHERE quota.allowed RETURNING expires_at
+       )
+       SELECT quota.*, expires_at AS "expiresAt" FROM quota LEFT JOIN invite ON true`,
+      [matchId, user.id, roomId, digest(token), inviteLimit],
     )
     if (!invite) { roomUnavailable(response); return }
+    if (!invite.allowed) { creationLimited(response, 'Invite creation', invite.retryAfter); return }
     response.status(201).json({ invite: { token, expiresAt: invite.expiresAt } })
   })
 
