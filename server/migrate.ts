@@ -25,7 +25,10 @@ try {
         applied_at timestamptz NOT NULL DEFAULT now()
       );
     `)
-    const migrations = ['001-initial.sql', '002-admin-mfa.sql', '003-signup-verification.sql', '004-watch-room-quotas.sql']
+    const migrations = [
+      '001-initial.sql', '002-admin-mfa.sql', '003-signup-verification.sql',
+      '004-watch-room-quotas.sql', '005-admin-security-audit.sql',
+    ]
     for (const [index, file] of migrations.entries()) {
       const version = index + 1
       const applied = await database.query('SELECT 1 FROM krikbuzz_schema_migrations WHERE version = $1', [version])

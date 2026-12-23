@@ -7,6 +7,7 @@ import { signupPasswordError } from './passwords'
 import { isPwnedPassword } from './pwned-passwords'
 import { completeAdminSignIn } from './admin-mfa'
 import { createSignupMailer } from './signup-mail'
+import { securityAudit } from './security-audit'
 
 const sessionCookie = 'krikbuzz_session'
 const sessionLifetime = 12 * 60 * 60 * 1000
@@ -194,6 +195,7 @@ export async function initializeAuth(pool: Pool) {
   router.post('/login', attempts(), json({ limit: '4kb' }), async (request, response) => {
     const credentials = parseCredentials(request.body)
     if (!credentials) {
+      securityAudit.signInFailed(request.ip, 'credentials')
       response.status(401).json({ error: 'Email or password is incorrect.' })
       return
     }
@@ -202,6 +204,7 @@ export async function initializeAuth(pool: Pool) {
     const password = account?.password_nfc ? credentials.password.normalize('NFC') : credentials.password
     const valid = await verify(account?.password_hash ?? fallbackHash, password)
     if (!account || !valid) {
+      securityAudit.signInFailed(request.ip, 'credentials')
       response.status(401).json({ error: 'Email or password is incorrect.' })
       return
     }
@@ -225,6 +228,7 @@ export async function initializeAuth(pool: Pool) {
           response.status(503).json({ error: 'Admin sign-in is temporarily unavailable.' })
           return
         case 'invalid':
+          securityAudit.signInFailed(request.ip, 'admin_mfa', id)
           response.status(401).json({ error: 'Authenticator code is incorrect or expired.' })
           return
       }
@@ -271,13 +275,13 @@ export async function initializeAuth(pool: Pool) {
     const user = await findUser(request)
     if (!user) {
       response.status(401).json({ error: 'Log in first.' })
-      return false
+      return null
     }
     if (user.role !== 'admin' || !permitsWrite(request)) {
       response.status(403).json({ error: 'Admin access is required.' })
-      return false
+      return null
     }
-    return true
+    return user
   }
 
   return { router, requireAdmin, findUser, permitsWrite }

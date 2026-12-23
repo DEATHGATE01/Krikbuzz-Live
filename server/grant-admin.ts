@@ -1,6 +1,7 @@
 import pg from 'pg'
 import { generateSecret } from 'otplib'
 import { adminMfaKey, encryptAdminSecret } from './admin-mfa'
+import { securityAudit } from './security-audit'
 
 const email = process.argv[2]?.trim().toLowerCase()
 const rotate = process.argv[3] === '--rotate'
@@ -18,6 +19,8 @@ try {
     "UPDATE users SET role = 'admin' WHERE email = $1 RETURNING id", [email],
   )
   if (!user) throw new Error('No account was found for that email.')
+  const previous = await database.query('SELECT 1 FROM admin_factors WHERE user_id = $1', [user.id])
+  const action = previous.rowCount ? 'admin_mfa_rotated' : 'admin_granted'
   const secret = generateSecret()
   const result = await database.query(`
     INSERT INTO admin_factors (user_id, secret) VALUES ($1, $2)
@@ -27,7 +30,9 @@ try {
   `, [user.id, encryptAdminSecret(secret, user.id, key), rotate])
   if (result.rowCount === 0) throw new Error('This admin already has an authenticator. Use --rotate to replace it.')
   await database.query('DELETE FROM sessions WHERE user_id = $1', [user.id])
+  await database.query('INSERT INTO admin_security_audit (action, target_id) VALUES ($1, $2)', [action, user.id])
   await database.query('COMMIT')
+  securityAudit.record({ event: action, targetId: user.id })
   console.log('Admin access requires an authenticator. Add this setup key as a time-based account:')
   console.log(secret)
 } catch (error) {

@@ -78,12 +78,14 @@ def main():
     server_env.pop('DATABASE_MIGRATION_URL')
     server_env.pop('PGPASSWORD', None)
     server = None
+    security_log = Path(outbox.name) / 'server-stderr.log'
     try:
-        server = subprocess.Popen((
-            'node', '--import', './tests/mock_pwned_passwords.mjs', '--import', './tests/mock_chat_moderation.mjs',
-            '--import', './tests/mock_signup_mail.mjs',
-            '--import', 'tsx', 'server/index.ts',
-        ), cwd=ROOT, env=server_env)
+        with security_log.open('wb') as log:
+            server = subprocess.Popen((
+                'node', '--import', './tests/mock_pwned_passwords.mjs', '--import', './tests/mock_chat_moderation.mjs',
+                '--import', './tests/mock_signup_mail.mjs',
+                '--import', 'tsx', 'server/index.ts',
+            ), cwd=ROOT, env=server_env, stderr=log)
         wait_until_ready(server, base_url)
         for command in REGRESSION:
             print(f'Running {command[-1]}', flush=True)
@@ -95,6 +97,9 @@ def main():
                                env={**env, 'KRIKBUZZ_TEST_CLIENTS': count}, check=True, timeout=150)
         print('Running tests/test_crowd_api.mjs', flush=True)
         subprocess.run(('node', 'tests/test_crowd_api.mjs'), cwd=ROOT, env=env, check=True, timeout=55)
+        print('Running tests/test_security_audit.mjs', flush=True)
+        subprocess.run(('node', '--import', 'tsx', 'tests/test_security_audit.mjs'), cwd=ROOT,
+                       env={**env, 'KRIKBUZZ_TEST_SECURITY_LOG': str(security_log)}, check=True, timeout=15)
     finally:
         try:
             if server is not None:

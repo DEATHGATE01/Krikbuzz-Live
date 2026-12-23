@@ -141,6 +141,16 @@ const legacyEmail = `legacy-${id}@example.com`
 const legacyPassword = 'e\u0301 sunset'
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL })
 try {
+  const rotated = enrollAdmin(adminEmail, true)
+  assert.notEqual(rotated, secret)
+  assert.equal((await request('/api/auth/me', { headers: { Cookie: adminCookie } })).status, 401)
+  const { rows: history } = await db.query(
+    'SELECT action, target_id FROM admin_security_audit WHERE target_id = $1 ORDER BY id', [admin.user.id],
+  )
+  assert.deepEqual(history, [
+    { action: 'admin_granted', target_id: admin.user.id },
+    { action: 'admin_mfa_rotated', target_id: admin.user.id },
+  ])
   await db.query('INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)', [legacyEmail, 'Legacy fan', await hash(legacyPassword)])
   const legacyLogin = await request('/api/auth/login', { method: 'POST', body: { email: legacyEmail, password: legacyPassword } })
   assert.equal(legacyLogin.status, 200)

@@ -23,8 +23,10 @@ export function emailCode(email) {
   return JSON.parse(readFileSync(join(process.env.KRIKBUZZ_TEST_MAIL, `${name}.json`), 'utf8')).code
 }
 
-export function enrollAdmin(email) {
-  const output = execFileSync(process.execPath, ['--import', 'tsx', 'server/grant-admin.ts', email], { encoding: 'utf8' })
+export function enrollAdmin(email, rotate = false) {
+  const args = ['--import', 'tsx', 'server/grant-admin.ts', email]
+  if (rotate) args.push('--rotate')
+  const output = execFileSync(process.execPath, args, { encoding: 'utf8' })
   const secret = output.trim().split(/\r?\n/).at(-1)
   assert.ok(/^[A-Z2-7]{26,}$/.test(secret ?? ''), 'Expected a fixture authenticator setup key')
   return secret

@@ -82,6 +82,14 @@ $env:KRIKBUZZ_TEST_LIVE = '1'
 python tests/test_auth_browser.py
 ```
 
+## Security events and alerts
+
+The app writes one JSON object per security event to standard error. Each record includes an event name, timestamp and level. The records use internal account and room IDs where relevant. Sign-in failures use a pseudonymous network identifier that changes when the process restarts. The logger excludes passwords, email addresses, verification codes, session credentials, invite tokens and chat text. [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)
+
+The fifth failed sign-in from a network within five minutes emits a warning. Repeated room or invite quota refusals emit one warning per account and action until the quota resets. These warning rules run in the app process. Configure your log collector to route records with `log: security` and `level: warning` to your team's alert destination.
+
+Admin grants and authenticator rotations also write `admin_security_audit` rows in the same database transaction as the change. These records include the target account ID, database operator role and timestamp. Use an authorized database operator to review them. The app's runtime role has no access to that table.
+
 ## Over predictions
 
 `POST /api/matches/demo/predictions` takes `{ innings, over, bucket }`. The innings ID increases across demo loops. Over numbers start at one, and the buckets are `0-5`, `6-10`, and `11+`. `GET /api/matches/demo/predictions` returns the current prediction window and the signed-in fan's saved pick. `GET /api/matches/demo/leaderboard` returns up to 20 fans ranked by settled points.

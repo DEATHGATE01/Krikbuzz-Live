@@ -17,6 +17,7 @@ import { verifyRuntimeDatabase } from './database'
 import { replayRoutes } from './replay'
 import { securityHeaders } from './security-headers'
 import { protectLiveSockets } from './live-sockets'
+import { securityAudit } from './security-audit'
 import { watchRoomRoutes } from './watch-rooms'
 
 const matchId = 'demo'
@@ -96,12 +97,14 @@ app.get('/api/matches/:id/balls', async (request, response) => {
   response.json({ balls: await ballsSince(since) })
 })
 app.post('/api/matches/:id/simulate', async (request, response) => {
-  if (!await auth.requireAdmin(request, response)) return
+  const admin = await auth.requireAdmin(request, response)
+  if (!admin) return
   if (request.params.id !== matchId) {
     response.status(404).json({ error: 'Match not found.' })
     return
   }
   const ball = await withMatchState(publishDelivery)
+  securityAudit.record({ event: 'admin_match_advanced', actorId: admin.id })
   response.json({ ball })
 })
 app.use(`/api/matches/${matchId}`, predictionRoutes({

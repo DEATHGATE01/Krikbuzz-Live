@@ -4,6 +4,7 @@ import type { Pool } from 'pg'
 import { chatHistoryLimit, type ChatMessage } from '../src/chat-types'
 import type { WatchRoom } from '../src/watch-room-types'
 import { moderatedChatText } from './chat'
+import { securityAudit } from './security-audit'
 
 const roomIdPattern = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
 const invitePattern = /^[A-Za-z0-9_-]{43}$/
@@ -105,8 +106,13 @@ export function watchRoomRoutes({ pool, matchId, findUser, permitsWrite }: {
        SELECT quota.*, room_id AS id, expires_at AS "expiresAt" FROM quota LEFT JOIN invite ON true`,
       [matchId, user.id, name, digest(token), roomLimit],
     )
-    if (!result.allowed) { creationLimited(response, 'Room creation', result.retryAfter); return }
+    if (!result.allowed) {
+      securityAudit.watchRoomLimited('room', user.id, result.retryAfter)
+      creationLimited(response, 'Room creation', result.retryAfter)
+      return
+    }
     const { id, expiresAt } = result
+    securityAudit.record({ event: 'room_created', actorId: user.id, roomId: id })
     response.status(201).json({ room: { id, name, owner: true }, invite: { token, expiresAt } })
   })
 
@@ -151,7 +157,12 @@ export function watchRoomRoutes({ pool, matchId, findUser, permitsWrite }: {
       [matchId, user.id, roomId, digest(token), inviteLimit],
     )
     if (!invite) { roomUnavailable(response); return }
-    if (!invite.allowed) { creationLimited(response, 'Invite creation', invite.retryAfter); return }
+    if (!invite.allowed) {
+      securityAudit.watchRoomLimited('invite', user.id, invite.retryAfter)
+      creationLimited(response, 'Invite creation', invite.retryAfter)
+      return
+    }
+    securityAudit.record({ event: 'invite_created', actorId: user.id, roomId })
     response.status(201).json({ invite: { token, expiresAt: invite.expiresAt } })
   })
 
