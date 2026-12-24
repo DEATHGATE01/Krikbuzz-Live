@@ -63,8 +63,8 @@ async function ballsSince(since: number) {
   return result.rows
 }
 
-async function loadCurrentBalls() {
-  const result = await pool.query<Ball>(
+async function loadCurrentBalls(database: Pick<pg.PoolClient, 'query'> = pool) {
+  const result = await database.query<Ball>(
     `SELECT ${ballFields}
      FROM balls WHERE match_id = $1 AND innings = (SELECT MAX(innings) FROM balls WHERE match_id = $1) ORDER BY seq`,
     [matchId, commentaryEnabled],
@@ -226,6 +226,20 @@ let overRuns = currentScore.timeline.filter((ball) => ball.over === Math.floor(l
 let matchQueue = Promise.resolve()
 const crowd = await initializeCrowd({ pool, matchId, currentSeq: () => seq, findUser: auth.findUser, permitsWrite: auth.permitsWrite })
 
+async function refreshMatchState(database: pg.PoolClient) {
+  const latest = await database.query<{ seq: number }>('SELECT COALESCE(MAX(seq), 0) AS seq FROM balls WHERE match_id = $1', [matchId])
+  const balls = await loadCurrentBalls(database)
+  const score = scoreMatch(balls)
+  seq = latest.rows[0].seq
+  innings = balls[0].innings
+  batting = balls.reduce(advanceBatting, openingPair)
+  legalBalls = score.legalBalls
+  wickets = score.wickets
+  deliveries = balls.length
+  latestOver = (score.timeline.at(-1)?.over ?? 0) + 1
+  overRuns = score.timeline.filter((ball) => ball.over === Math.floor(legalBalls / 6)).reduce((total, ball) => total + ball.runs, 0)
+}
+
 function withMatchState<T>(operation: () => Promise<T>) {
   const queued = matchQueue.then(operation)
   matchQueue = queued.then(() => undefined, () => undefined)
@@ -238,11 +252,19 @@ function predictionWindow(): PredictionWindow | null {
 }
 
 async function publishDelivery() {
+  const database = await pool.connect()
+  let ball: Ball
+  let closesOver: boolean
+  try {
+    await database.query('BEGIN')
+    // All instances use one database lock, including during a rolling deploy.
+    await database.query("SELECT pg_advisory_xact_lock(hashtext('krikbuzz-demo-match-publisher'))")
+    await refreshMatchState(database)
   const nextInnings = legalBalls === 120 || wickets === 10
   const index = nextInnings ? 0 : deliveries % previewBalls.length
   const sample = previewBalls[index]
   const battingBeforeDelivery = nextInnings ? openingPair : batting
-  const ball = attributeDelivery({
+  ball = attributeDelivery({
     ...sample,
     seq: seq + 1,
     innings: nextInnings ? innings + 1 : innings,
@@ -254,22 +276,11 @@ async function publishDelivery() {
   const nextLegal = (nextInnings ? 0 : legalBalls) + Number(ball.legal)
   const nextWickets = (nextInnings ? 0 : wickets) + Number(ball.wicket)
   const total = (nextInnings ? 0 : overRuns) + ball.runs
-  const closesOver = (ball.legal && nextLegal % 6 === 0) || nextWickets === 10
+  closesOver = (ball.legal && nextLegal % 6 === 0) || nextWickets === 10
 
-  if (closesOver) {
-    const database = await pool.connect()
-    try {
-      await database.query('BEGIN')
-      await insertBall(ball, database)
-      await settleOver(database, matchId, ball.innings, over, total)
-      await database.query('COMMIT')
-    } catch (error) {
-      await database.query('ROLLBACK')
-      throw error
-    } finally {
-      database.release()
-    }
-  } else await insertBall(ball)
+    await insertBall(ball, database)
+    if (closesOver) await settleOver(database, matchId, ball.innings, over, total)
+    await database.query('COMMIT')
 
   seq = ball.seq
   innings = ball.innings
@@ -279,6 +290,12 @@ async function publishDelivery() {
   batting = advanceBatting(battingBeforeDelivery, ball)
   latestOver = over
   overRuns = closesOver ? 0 : total
+  } catch (error) {
+    await database.query('ROLLBACK')
+    throw error
+  } finally {
+    database.release()
+  }
   if (ball.legal && closesOver && wickets < 10) {
     const breakKind = legalBalls === 30 ? 'strategic'
       : legalBalls === 60 ? 'drinks'

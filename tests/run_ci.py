@@ -50,6 +50,11 @@ def wait_until_ready(server, base_url):
     raise RuntimeError('The local release server did not become healthy.')
 
 
+def latest_delivery(base_url):
+    with urlopen(f'{base_url}/api/matches/demo/balls?since=0', timeout=5) as response:
+        return json.load(response)['balls'][-1]['seq']
+
+
 def main():
     parser = argparse.ArgumentParser(description='Test a built Krikbuzz release against local PostgreSQL.')
     parser.add_argument('--load', action='store_true', help='Also run 100- and 200-fan load scenarios.')
@@ -102,6 +107,42 @@ def main():
         print('Running tests/test_security_audit.mjs', flush=True)
         subprocess.run(('node', '--import', 'tsx', 'tests/test_security_audit.mjs'), cwd=ROOT,
                        env={**env, 'KRIKBUZZ_TEST_SECURITY_LOG': str(security_log)}, check=True, timeout=15)
+        print('Testing simulator handoff during an overlapping restart', flush=True)
+        with socket.socket() as reserved:
+            reserved.bind(('127.0.0.1', 0))
+            restart_port = reserved.getsockname()[1]
+        restart_url = f'http://127.0.0.1:{restart_port}'
+        with (Path(outbox.name) / 'restart-stderr.log').open('wb') as restart_log:
+            replacement = subprocess.Popen((
+                'node', '--import', './tests/mock_pwned_passwords.mjs', '--import', './tests/mock_chat_moderation.mjs',
+                '--import', './tests/mock_signup_mail.mjs', '--import', 'tsx', 'server/index.ts',
+            ), cwd=ROOT, env={**server_env, 'PORT': str(restart_port)}, stderr=restart_log)
+        try:
+            wait_until_ready(replacement, restart_url)
+            before = latest_delivery(restart_url)
+            deadline = time.monotonic() + 10
+            while latest_delivery(restart_url) <= before + 1 and time.monotonic() < deadline:
+                time.sleep(0.5)
+            if latest_delivery(restart_url) <= before + 1:
+                raise AssertionError('The replacement server stopped advancing deliveries during overlap.')
+            if os.name == 'nt':
+                subprocess.run(('taskkill', '/PID', str(server.pid), '/T', '/F'), capture_output=True, timeout=5)
+            else:
+                server.terminate()
+            server.wait(timeout=5)
+            before = latest_delivery(restart_url)
+            deadline = time.monotonic() + 10
+            while latest_delivery(restart_url) <= before + 1 and time.monotonic() < deadline:
+                time.sleep(0.5)
+            if latest_delivery(restart_url) <= before + 1:
+                raise AssertionError('The replacement server stopped advancing after the old server exited.')
+        finally:
+            if replacement.poll() is None:
+                if os.name == 'nt':
+                    subprocess.run(('taskkill', '/PID', str(replacement.pid), '/T', '/F'), capture_output=True, timeout=5)
+                else:
+                    replacement.terminate()
+            replacement.wait(timeout=5)
     finally:
         try:
             if server is not None:
