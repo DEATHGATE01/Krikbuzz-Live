@@ -43,7 +43,7 @@ $env:KRIKBUZZ_TEST_LIVE = '1'
 python tests/test_match_preview.py
 ```
 
-The browser checks use Python Playwright and Chromium. There is one simulator per API process. After a delivery is persisted, the API publishes it to connected clients. A reconnecting browser sends its last sequence number. The server subscribes it before reading the missed rows, buffers incoming deliveries during replay, then discards buffered duplicates by sequence number and switches to live delivery. Keep the API at one instance until simulator ownership and a shared fan-out channel are implemented.
+The browser checks use Python Playwright and Chromium. After a delivery is persisted, the API publishes it to connected clients. A reconnecting browser sends its last sequence number. The server subscribes it before reading missed rows, buffers incoming deliveries during replay, then discards buffered duplicates by sequence number and switches to live delivery. PostgreSQL advisory transaction locking and a state reload serialize simulator writes during overlapping restarts. WebSocket fan-out is still process-local, so run one API instance for a single shared live audience; multiple instances need a shared pub/sub channel.
 
 ## Accounts and simulation
 
@@ -136,7 +136,7 @@ The replay view pauses live updates. **Reveal live score** displays the current 
 
 Set `AI_COMMENTARY_ENABLED=1` and `OPENROUTER_API_KEY` on the server to turn on continuous commentary. The simulator saves and broadcasts each delivery before a background worker sends its facts to OpenRouter. The model picks one of the server-validated lines that fit that delivery. The worker stores the line and publishes a separate `{ type: "commentary", seq, innings, text }` event to WebSocket clients that request `commentary=1`.
 
-Completed lines appear in REST replay and are also sent on reconnect for balls the browser already saw in the current innings. The worker retries temporary failures, and the original delivery description stays available if the model fails. Continuous commentary is off by default. CI enables it with a simulated provider response that delays the commentary while the score continues to advance.
+Completed lines appear in REST replay and are also sent on reconnect for balls the browser already saw in the current innings. The worker retries temporary failures, and the original delivery description stays available if the model fails. Continuous commentary is off by default in a fresh local setup; the hosted hackathon demo has it enabled. CI enables it with a simulated provider response that delays the commentary while the score continues to advance.
 
 ## Rehearse database recovery
 
