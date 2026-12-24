@@ -24,6 +24,7 @@ const matchId = 'demo'
 const port = Number(process.env.PORT ?? 3001)
 const host = process.env.HOST ?? '0.0.0.0'
 const trustLoopbackProxy = host === '127.0.0.1' && process.env.TRUST_LOOPBACK_PROXY === '1'
+const trustRenderProxy = Boolean(process.env.RENDER_SERVICE_ID)
 const connectionString = process.env.DATABASE_URL
 const commentaryEnabled = process.env.AI_COMMENTARY_ENABLED === '1' && Boolean(process.env.OPENROUTER_API_KEY)
 if (!connectionString) throw new Error('Set DATABASE_URL to a PostgreSQL database.')
@@ -33,10 +34,11 @@ await verifyRuntimeDatabase(pool)
 const app = express()
 // The staging reverse proxy overwrites forwarding headers and reaches Node over loopback only.
 if (trustLoopbackProxy) app.set('trust proxy', 'loopback')
+else if (trustRenderProxy) app.set('trust proxy', 1)
 app.disable('x-powered-by')
 app.use(securityHeaders)
 const server = createServer(app)
-const upgradeLiveSocket = protectLiveSockets(server, trustLoopbackProxy)
+const upgradeLiveSocket = protectLiveSockets(server, trustLoopbackProxy, undefined, trustRenderProxy)
 const subscribers = new Set<(ball: Ball) => void>()
 const chatSubscribers = new Set<(event: ChatEvent) => void>()
 const commentarySubscribers = new Set<(event: CommentaryEvent) => void>()

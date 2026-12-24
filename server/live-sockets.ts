@@ -12,12 +12,17 @@ const defaultLimits = {
   windowMs: 30_000,
 }
 
-function networkKey(request: IncomingMessage, trustLoopback: boolean) {
+function networkKey(request: IncomingMessage, trustLoopback: boolean, trustRender: boolean) {
   const remote = request.socket.remoteAddress ?? 'unknown'
   const forwarded = request.headers['x-forwarded-for']
   // The configured loopback proxy overwrites this header with one address.
-  const address = trustLoopback && remote === '127.0.0.1' && typeof forwarded === 'string' && isIP(forwarded)
-    ? forwarded : remote
+  let address = remote
+  if (trustLoopback && remote === '127.0.0.1' && typeof forwarded === 'string' && isIP(forwarded)) {
+    address = forwarded
+  } else if (trustRender && typeof forwarded === 'string') {
+    const lastHop = forwarded.split(',').at(-1)?.trim()
+    if (lastHop && isIP(lastHop)) address = lastHop
+  }
   return ipKeyGenerator(address)
 }
 
@@ -25,7 +30,7 @@ function retryLater(socket: Duplex, seconds: number) {
   socket.end(`HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${seconds}\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`)
 }
 
-export function protectLiveSockets(server: Server, trustLoopback: boolean, limits = defaultLimits) {
+export function protectLiveSockets(server: Server, trustLoopback: boolean, limits = defaultLimits, trustRender = false) {
   const hub = new WebSocketServer({ noServer: true, maxPayload: 4096 })
   const active = new Map<string, number>()
   const attempts = new Map<string, number>()
@@ -49,7 +54,7 @@ export function protectLiveSockets(server: Server, trustLoopback: boolean, limit
   server.once('close', () => clearInterval(heartbeat))
 
   return (request: IncomingMessage, socket: Duplex, head: Buffer, attach: (client: WebSocket) => void) => {
-    const network = networkKey(request, trustLoopback)
+    const network = networkKey(request, trustLoopback, trustRender)
     const current = active.get(network) ?? 0
     if (current >= limits.activePerNetwork || totalActive >= limits.activeTotal) {
       retryLater(socket, 5)
