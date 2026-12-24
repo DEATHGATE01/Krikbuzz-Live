@@ -5,10 +5,10 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import WebSocket from 'ws'
 import { protectLiveSockets } from '../server/live-sockets.ts'
 
-async function withGateway(trustLoopback, limits, test) {
+async function withGateway(trustLoopback, limits, test, trustRender = false) {
   const server = createServer()
   const attached = []
-  const upgrade = protectLiveSockets(server, trustLoopback, limits)
+  const upgrade = protectLiveSockets(server, trustLoopback, limits, trustRender)
   server.on('upgrade', (request, socket, head) => {
     upgrade(request, socket, head, (client) => attached.push(client))
   })
@@ -61,6 +61,12 @@ await withGateway(false, { ...connectionLimits, activePerNetwork: 1 }, async (op
   assert.equal((await open('192.0.2.10')).status, 101)
   assertLimited(await open('192.0.2.20'))
 })
+
+await withGateway(false, { ...connectionLimits, activePerNetwork: 1 }, async (open) => {
+  assert.equal((await open('198.51.100.1, 203.0.113.10')).status, 101)
+  assert.equal((await open('198.51.100.1, 203.0.113.20')).status, 101)
+  assertLimited(await open('198.51.100.2, 203.0.113.10'))
+}, true)
 
 await withGateway(true, { ...connectionLimits, attemptsPerNetwork: 2, attemptsTotal: 3 }, async (open, attached) => {
   async function visit(address) {
